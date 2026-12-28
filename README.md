@@ -67,6 +67,12 @@ Maintainers can compare the [read-only inventory](tools/inspect.sh) with the sup
 
 These results apply only to the tested receiver build. Original screenshots and firmware inputs stay private under `.local/`.
 
+## For developers
+
+Building a custom Gen5W launcher? [Hosting a HomeRoute map in your launcher](docs/launcher-integration.md) explains how to size a map panel, handle taps and restore fallback content when the phone disconnects. [Download the PDF](docs/launcher-integration.pdf).
+
+The guide describes a proposed integration. HomeRoute 1.0.1 supports the factory Home screen only and does not expose a third-party SDK.
+
 ## Local build
 
 The Windows build uses sibling checkouts of [hmg_nemesis](https://github.com/xwtk/hmg_nemesis) for Porter and packaging, and [projection.carplay-aa](https://github.com/xwtk/projection.carplay-aa) for `native/livepatch/strip_gnu_dynamic.py`. Neither checkout is modified.
