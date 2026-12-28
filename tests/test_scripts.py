@@ -20,6 +20,7 @@ class ScriptTests(unittest.TestCase):
 case "$1" in
 ro.build.product2) echo "$PRODUCT";;
 ro.build.version.sdk) echo "$SDK";;
+ro.product.cpu.abi) echo "$ABI";;
 sys.ehr.status) echo "$STATE";;
 sys.ehr.codec) echo "$CODEC";;
 sys.ehr.render) echo "$RENDER";;
@@ -82,7 +83,7 @@ p.write_text(json.dumps(state)); sys.exit(code)
 
     def run_script(self,file,*args,**overrides):
         import sys
-        environment=dict(os.environ,PRODUCT='CVEV.USA.S5W_M.V015.012.260507',SDK='19',STATE='loaded',BOOT='1',
+        environment=dict(os.environ,PRODUCT='CVEV.USA.S5W_M.V015.012.260507',SDK='19',ABI='armeabi-v7a',STATE='loaded',BOOT='1',
             PYTHON=self.posix(sys.executable),MODEL=self.posix(self.path/'iptables.py'),RULES=str(self.rules))
         environment.update(overrides)
         # A bounded single service iteration uses an EXIT trap when its sleep fixture exits.
@@ -91,11 +92,14 @@ p.write_text(json.dumps(state)); sys.exit(code)
             text=True,capture_output=True,env=environment,cwd=self.path,timeout=10)
 
     def test_supported_firmware_and_refusals(self):
-        for product in ('CVEV.USA.S5W_M.V015.012.260507','ECOKMC.USA.S5W_M.V015.012.260507'):
-            result=self.run_script('package/scripts/pre.sh',PRODUCT=product)
-            self.assertEqual(result.returncode,0,result.stderr)
-        for fields in ({'PRODUCT':'another-firmware'},{'SDK':'21'}):
-            self.assertNotEqual(self.run_script('package/scripts/pre.sh',**fields).returncode,0)
+        for product in ('CVEV.USA.S5W_M.V015.012.260507','ECOKMC.USA.S5W_M.V015.012.260507',
+                        'OTHER.EUR.S5W_M.V099.001.260903',''):
+            with self.subTest(product=product):
+                result=self.run_script('package/scripts/pre.sh',PRODUCT=product)
+                self.assertEqual(result.returncode,0,result.stderr)
+        for fields,code in (({'SDK':'21'},2),({'SDK':''},2),({'ABI':'x86'},3),({'ABI':''},3)):
+            with self.subTest(fields=fields):
+                self.assertEqual(self.run_script('package/scripts/pre.sh',**fields).returncode,code)
 
     def test_firewall_add_repeat_remove_preserves_other_packages(self):
         first=self.run_script('package/svc/fw.sh'); self.assertEqual(first.returncode,77,first.stderr)
@@ -215,13 +219,16 @@ with Path(sys.argv[3]).open("xb") as output: output.write(payload)
                 self.assertEqual(target.read_bytes(),after)
 
     def test_patch_wrapper_refuses_unknown_input_without_applying(self):
-        source,target,_,_=self.patch_fixture()
-        source.write_bytes(b'unknown build')
-        result=self.run_script('package/bin/patch','core',self.posix(source),self.posix(target))
-        self.assertNotEqual(result.returncode,0)
-        self.assertEqual(source.read_bytes(),b'unknown build')
-        self.assertFalse(target.exists())
-        self.assertFalse((self.path/'apply-calls.json').exists())
+        for kind in ('core','utils'):
+            with self.subTest(kind=kind):
+                source,target,_,_=self.patch_fixture(kind)
+                source.write_bytes(b'unknown build')
+                result=self.run_script('package/bin/patch',kind,self.posix(source),self.posix(target))
+                self.assertEqual(result.returncode,1)
+                self.assertIn(f'unsupported {kind} input',result.stdout)
+                self.assertEqual(source.read_bytes(),b'unknown build')
+                self.assertFalse(target.exists())
+                self.assertFalse((self.path/'apply-calls.json').exists())
 
     def test_patch_wrapper_already_patched_returns_unchanged(self):
         source,target,_,after=self.patch_fixture()

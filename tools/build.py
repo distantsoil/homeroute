@@ -1,4 +1,4 @@
-"""Build the private, exact-firmware HomeRoute test package. Does not install anything."""
+"""Build HomeRoute for the reviewed receiver inputs. Does not install anything."""
 from __future__ import annotations
 import argparse
 import configparser
