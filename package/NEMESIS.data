@@ -7,7 +7,7 @@ package-version=1.0.1
 favicon=icon.png
 short-desc="CarPlay navigation on your factory Home screen."
 detailed-desc="Show Apple Maps or Google Maps on Gen5W Home. Tap the map to open CarPlay. Installation requires compatible Home and CarPlay software, checked by LivePatch. By distantsoil. Support: https://ko-fi.com/distantsoil"
-changelog="Check the installed software instead of restricting installation to one EV6 firmware."
+changelog="Check installed software instead of EV6 model and firmware."
 os=any
 models=any
 depends=usb-handler@>=1.18.0,projection.carplay-aa@>=1.0.27,!projection.carplay-ultra,!homeroutes,!ev.homeroutes
