@@ -16,7 +16,10 @@ for word in $hash; do
     [ "$word" = "$after" ] && exit 10
     [ "$word" = "$before" ] && matched=1
 done
-[ "$matched" = 1 ] || { print -r -- "HomeRoute: unsupported $kind input; refusing changes"; exit 1; }
+if [ "$matched" != 1 ]; then
+    print -r -- "HomeRoute: unsupported CarPlay receiver ($kind); install refused. Report the full head-unit Software Version and CarPlay/AA package version."
+    exit 1
+fi
 ./bin/apply "./files/$kind.delta" "$source" "$target" || exit 1
 if hash=$(md5 "$target"); then
     for word in $hash; do [ "$word" = "$after" ] && exit 0; done

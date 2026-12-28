@@ -144,7 +144,12 @@ class Startup:
 class DisplayStartup(Startup):
     """Run the real ARM display builder with CF container boundaries modeled."""
     def __init__(self, image, libraries):
-        super().__init__(image, libraries)
+        self.settings = None
+        self.settings_pos = 0
+        self.settings_handle = 0x60500000
+        super().__init__(image, libraries, {
+            'fopen': self.settings_open, 'fgets': self.settings_read, 'fclose': self.settings_close,
+        })
         self.objects = {}
         self.cf = {
             'CFGetTypeID': lambda: 1 if isinstance(self.objects[self.machine.get(0)], dict) else 2,
@@ -161,6 +166,34 @@ class DisplayStartup(Startup):
             'CFArrayAppendValue': self.append,
             'CFRelease': lambda: 0,
         }
+
+    def settings_open(self):
+        m = self.machine
+        if self.text(m.get(0)) != '/data/nemesis/settings/homeroute' or self.text(m.get(1)) != 'r':
+            raise AssertionError('Opened an unexpected settings file')
+        if self.settings is None:
+            return 0
+        self.settings_pos = 0
+        return self.settings_handle
+
+    def settings_read(self):
+        m = self.machine
+        buffer, size, handle = m.get(0), m.get(1), m.get(2)
+        if handle != self.settings_handle:
+            raise AssertionError('Read an unrelated settings file')
+        if self.settings is None or size <= 1 or self.settings_pos >= len(self.settings):
+            return 0
+        end = self.settings.find('\n', self.settings_pos)
+        end = len(self.settings) if end < 0 else end + 1
+        line = self.settings[self.settings_pos:min(end, self.settings_pos + size - 1)]
+        self.settings_pos += len(line)
+        m.uc.mem_write(buffer, line.encode('utf-8') + b'\0')
+        return buffer
+
+    def settings_close(self):
+        if self.machine.get(0) != self.settings_handle:
+            raise AssertionError('Closed an unrelated settings file')
+        return 0
 
     def object(self, value):
         pointer = OBJECT + 0x2000 + len(self.objects) * 4
@@ -766,6 +799,68 @@ EXPORT int ehr_test_receive(int stop_first) {
         startup.call('ehr_dispatch', 1, 1, info)
         self.assertEqual(startup.objects[info]['displays'], displays)
         self.assertEqual(len(startup.objects[displays]), 2)
+
+    def _info_display(self, startup, settings):
+        startup.settings = settings
+        info = startup.object({'displays': startup.object([])})
+        startup.call('ehr_dispatch', 1, 1, info)
+        added = startup.objects[startup.objects[info]['displays']]
+        self.assertEqual(len(added), 1)
+        return startup.objects[added[0]]
+
+    def test_secondary_content_setting_selects_initial_url(self):
+        startup = DisplayStartup(self.image, self.libraries)
+        self.assertEqual(startup.initialize(), 1)
+        startup.call('Java_ev_homeroutes_Bridge_ready', OBJECT, OBJECT + 0x100)
+        cases = (
+            (None, 'maps:/car/instrumentcluster/map'),
+            ('#changed map-content\nmap-content=map\n', 'maps:/car/instrumentcluster/map'),
+            ('map-content=card\n', 'maps:/car/instrumentcluster/instructioncard'),
+            ('map-content=both\n', 'maps:/car/instrumentcluster'),
+            ('other=both\nmap-content=card', 'maps:/car/instrumentcluster/instructioncard'),
+            ('map-content=both\nother=card\n', 'maps:/car/instrumentcluster'),
+        )
+        baseline = None
+        for settings, url in cases:
+            with self.subTest(settings=settings):
+                display = self._info_display(startup, settings)
+                self.assertEqual(display['initialURL'], url)
+                fields = {key: value for key, value in display.items() if key != 'initialURL'}
+                if baseline is None:
+                    baseline = fields
+                else:
+                    self.assertEqual(fields, baseline)
+        self.assertEqual(baseline, {
+            'uuid': '6e5ec292-3498-4ae7-9669-29760fba4321',
+            'type': 111, 'widthPixels': 832, 'heightPixels': 720, 'maxFPS': 15,
+            'widthPhysical': 105, 'heightPhysical': 92, 'features': 0,
+            'primaryInputDevice': 0,
+        })
+
+    def test_secondary_content_change_applies_on_next_info_call(self):
+        startup = DisplayStartup(self.image, self.libraries)
+        self.assertEqual(startup.initialize(), 1)
+        startup.call('Java_ev_homeroutes_Bridge_ready', OBJECT, OBJECT + 0x100)
+        first = self._info_display(startup, 'map-content=card\n')
+        second = self._info_display(startup, 'map-content=both\n')
+        self.assertEqual(first['initialURL'], 'maps:/car/instrumentcluster/instructioncard')
+        self.assertEqual(second['initialURL'], 'maps:/car/instrumentcluster')
+        first.pop('initialURL')
+        second.pop('initialURL')
+        self.assertEqual(first, second)
+
+    def test_invalid_or_unrelated_content_setting_keeps_map_url(self):
+        startup = DisplayStartup(self.image, self.libraries)
+        self.assertEqual(startup.initialize(), 1)
+        startup.call('Java_ev_homeroutes_Bridge_ready', OBJECT, OBJECT + 0x100)
+        for settings in (None, '', 'other=both\n', 'map-content=\n',
+                         'map-content=other\n', 'map-content=Card\n',
+                         'map-content=cards\n', 'map-content=card x\n',
+                         'map-content=bothx\n', 'map-content=bothxxxxxxxxx\n',
+                         'map-content=-1\n'):
+            with self.subTest(settings=settings):
+                display = self._info_display(startup, settings)
+                self.assertEqual(display['initialURL'], 'maps:/car/instrumentcluster/map')
 
     def test_existing_secondary_display_is_not_replaced(self):
         startup = DisplayStartup(self.image, self.libraries)

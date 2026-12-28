@@ -1,3 +1,4 @@
+import configparser
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class ScriptTests(unittest.TestCase):
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='ehr scripts '); self.addCleanup(self.temp.cleanup)
         self.path=Path(self.temp.name); self.bin=self.path/'bin'; self.bin.mkdir()
@@ -137,7 +139,7 @@ p.write_text(json.dumps(state)); sys.exit(code)
         self.assertEqual(self.run_script('package/svc/fw.sh',STATE='').returncode,77)
         self.assertEqual(json.loads(self.rules.read_text()),self.base)
 
-    def test_uninstall_clears_only_own_runtime_properties(self):
+    def property_fixture(self):
         properties=self.path/'properties.json'
         properties.write_text(json.dumps({'sys.ehr.status':'receiving','sys.ehr.java':'Renderer construction failed',
             'sys.ehr.codec':'post 0 1/1/1','sys.ehr.colors':'fmt=5 full=0 pri=1 trc=1 mat=1',
@@ -152,11 +154,27 @@ values[sys.argv[1]]=sys.argv[2]
 p.write_text(json.dumps(values))
 ''')
         self.program('setprop','#!/bin/sh\nexec "$PYTHON" "$PROPMODEL" "$@"\n')
+        return properties,model
+
+    def test_uninstall_clears_only_own_runtime_properties(self):
+        properties,model=self.property_fixture()
         result=self.run_script('package/scripts/postun.sh',PROPERTIES=str(properties),PROPMODEL=self.posix(model))
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads(properties.read_text()),{'sys.ehr.status':'','sys.ehr.java':'',
             'sys.ehr.codec':'','sys.ehr.colors':'','sys.ehr.order':'','sys.ehr.capture':'','sys.ehr.cap':'','sys.ehr.pattern':'',
             'sys.ehr.render':'','sys.ehr.home':'','other':'keep'})
+
+    def test_package_declares_map_content_setting(self):
+        config=configparser.ConfigParser(interpolation=None)
+        config.read(ROOT/'package/NEMESIS.data',encoding='utf-8')
+        setting=config['setting.0']
+        self.assertEqual(setting['key'],'map-content')
+        self.assertEqual(setting['type'],'choice')
+        self.assertEqual(setting['title'],'Map content')
+        self.assertEqual(setting['choices'],'map:Map|card:Turn card|both:Map + turn card')
+        self.assertEqual(setting['default'],'map')
+        self.assertEqual(setting['applies'],'connect')
+        self.assertFalse(config.has_option('nemesis','postinstall'))
 
     def test_status_does_not_claim_visible_map_from_received_bytes(self):
         result=self.run_script('package/bin/status.sh',STATE='receiving',CODEC='post 0 2/1/1',
@@ -225,7 +243,8 @@ with Path(sys.argv[3]).open("xb") as output: output.write(payload)
                 source.write_bytes(b'unknown build')
                 result=self.run_script('package/bin/patch',kind,self.posix(source),self.posix(target))
                 self.assertEqual(result.returncode,1)
-                self.assertIn(f'unsupported {kind} input',result.stdout)
+                self.assertIn(f'unsupported CarPlay receiver ({kind}); install refused',result.stdout)
+                self.assertIn('Software Version and CarPlay/AA package version',result.stdout)
                 self.assertEqual(source.read_bytes(),b'unknown build')
                 self.assertFalse(target.exists())
                 self.assertFalse((self.path/'apply-calls.json').exists())

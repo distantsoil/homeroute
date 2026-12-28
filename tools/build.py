@@ -30,6 +30,38 @@ def inject(text, signature, anchor, addition):
     return text[:start] + body.replace(anchor, anchor + '\n\n    ' + addition) + text[end:]
 
 
+def patch_launcher(text):
+    for style_type, style_arg in (('', ''), ('I', ', p3')):
+        signature = f'(Landroid/content/Context;Landroid/util/AttributeSet;{style_type})V'
+        text = inject(text, 'public constructor <init>' + signature,
+                      f'invoke-direct {{p0, p1, p2{style_arg}}}, Landroid/view/TextureView;-><init>{signature}',
+                      'invoke-static {p0}, Lev/homeroutes/HomeSurface;->install(Landroid/view/TextureView;)V')
+    # Keep the factory click listener intact so Porter need not merge its model-specific code.
+    if any(line.startswith('.method ') and line.endswith(' performClick()Z') for line in text.splitlines()):
+        raise ValueError('Stock map already overrides performClick')
+    return text.rstrip() + '''
+
+.method public performClick()Z
+    .locals 1
+
+    invoke-static {}, Lcom/android/launcher3/utils/n;->dk()Z
+    move-result v0
+    if-eqz v0, :stock_click
+
+    invoke-static {p0}, Lev/homeroutes/HomeSurface;->openMaps(Landroid/view/View;)Z
+    move-result v0
+    if-nez v0, :done
+
+    :stock_click
+    invoke-super {p0}, Landroid/view/TextureView;->performClick()Z
+    move-result v0
+
+    :done
+    return v0
+.end method
+'''
+
+
 def stage_package(source, destination, legal_dir):
     if destination.exists():
         shutil.rmtree(destination)
@@ -68,6 +100,8 @@ def main():
     run(clang,*arm,'-fPIE','-pie',*link,ROOT/'native/apply.c','-o',PACKAGE/'bin/apply')
     run(sys.executable,ROOT/'tools/build_codec.py','--ndk',args.ndk,'--output',PACKAGE/'files/libhomeroutes_codec.so',
         *(['--ffmpeg-archive', args.ffmpeg_archive] if args.ffmpeg_archive else []))
+    shutil.copyfile(BUILD/'codec/ffmpeg-source-and-relink.zip',
+                    PACKAGE/'files/codec-notices/ffmpeg-source-and-relink.zip')
     run(sys.executable,ROOT.parent/'projection.carplay-aa/native/livepatch/strip_gnu_dynamic.py',
         PACKAGE/'files/libhomeroutes.so',PACKAGE/'bin/apply')
     linker=BUILD/'gates.ld'
@@ -117,24 +151,7 @@ def main():
         shutil.copytree(stock,edited)
         if app=='Launcher_WP3':
             file=edited/'com/android/launcher3/view/customviews/MapTextureView.smali'
-            text=file.read_text()
-            for signature,arguments in [('public constructor <init>(Landroid/content/Context;Landroid/util/AttributeSet;)V','p0, p1, p2'),
-                                        ('public constructor <init>(Landroid/content/Context;Landroid/util/AttributeSet;I)V','p0, p1, p2, p3')]:
-                method=signature.split(' <init>')[1]
-                anchor='invoke-direct {'+arguments+'}, Landroid/view/TextureView;-><init>'+method
-                text=inject(text,signature,anchor,'invoke-static {p0}, Lev/homeroutes/HomeSurface;->install(Landroid/view/TextureView;)V')
-            file.write_text(text,encoding='utf8',newline='\n')
-            file=edited/'com/android/launcher3/view/T.smali'
-            text=inject(file.read_text(),'public onClick(Landroid/view/View;)V','.prologue',
-                'invoke-static {}, Lcom/android/launcher3/utils/n;->dk()Z\n'
-                '    move-result v0\n'
-                '    if-eqz v0, :homeroute_stock_click\n'
-                '    invoke-static {p1}, Lev/homeroutes/HomeSurface;->openMaps(Landroid/view/View;)Z\n'
-                '    move-result v0\n'
-                '    if-eqz v0, :homeroute_stock_click\n'
-                '    return-void\n'
-                '    :homeroute_stock_click')
-            file.write_text(text,encoding='utf8',newline='\n')
+            file.write_text(patch_launcher(file.read_text()),encoding='utf8',newline='\n')
             selected=list((smali/'ev/homeroutes').glob('HomeSurface*.smali'))
         else:
             file=edited/'com/daudio/app/dipo/telechips/CarPlayService.smali'
@@ -167,10 +184,7 @@ def main():
     # A long-lived build host can have an obsolete native_patch in sys.modules.
     run(sys.executable,ROOT/'tools/native_patch.py',candidate,args.receiver.resolve(),BUILD)
     candidate.replace(output)
-    companion = output.with_name(output.stem + '-ffmpeg-source-and-relink.zip')
-    shutil.copyfile(BUILD/'codec/ffmpeg-source-and-relink.zip', companion)
     print('Built locally; NOT INSTALLED:',output)
-    print('FFmpeg source and relink materials:',companion)
 
 
 if __name__=='__main__': main()

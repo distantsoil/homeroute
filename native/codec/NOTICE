@@ -7,8 +7,8 @@ SHA-256: bda602e66efa78163a8c6d3280b984f75e680d6fe4d521761fa8d72c816e2e08
 No changes to FFmpeg's source. Only the H.264 decoder is enabled; GPL,
 nonfree, and external codecs are disabled. See COPYING.LGPLv2.1.
 
-The accompanying HomeRoute FFmpeg source-and-relink ZIP contains the exact
-source, configure options, HomeRoute wrapper object files and link recipe.
+The install ZIP includes files/codec-notices/ffmpeg-source-and-relink.zip
+with the exact source, configure options, wrapper object files and link recipe.
 Users may modify the linked FFmpeg and reverse engineer this binary for
 purposes of debugging those modifications, as provided by that license.
 No OEM decoder, system codec-list changes, or primary hardware decoder use.

@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -27,6 +28,8 @@ CFS(kWidth,"widthPixels"); CFS(kHeight,"heightPixels"); CFS(kFPS,"maxFPS");
 CFS(kPhysicalW,"widthPhysical"); CFS(kPhysicalH,"heightPhysical"); CFS(kInput,"primaryInputDevice");
 CFS(kFeatures,"features"); CFS(kEnabled,"enabledFeatures"); CFS(kAlt,"altScreen");
 CFS(kInitialURL,"initialURL"); CFS(kMapURL,"maps:/car/instrumentcluster/map");
+CFS(kInstructionURL,"maps:/car/instrumentcluster/instructioncard");
+CFS(kClusterURL,"maps:/car/instrumentcluster");
 CFS(kConnection,"streamConnectionID"); CFS(kPort,"dataPort"); CFS(kStreams,"streams");
 
 static void *core, *coreutils;
@@ -340,7 +343,41 @@ unlock:
     return accepted;
 }
 
+static int content_word(const char *value,const char *word) {
+    while(*word && *value==*word) { value++; word++; }
+    return !*value && !*word;
+}
+
+/* NEMESIS keeps the selected word in the package's settings file, as key=value lines. */
+static int map_content(void) {
+    FILE *file=fopen("/data/nemesis/settings/homeroute","r");
+    if(!file) return 0;
+    char line[128];
+    int selected=0, found=0;
+    while(!found && fgets(line,sizeof line,file)) {
+        static const char key[]="map-content=";
+        size_t i=0;
+        while(key[i] && line[i]==key[i]) i++;
+        if(key[i]) continue;
+        found=1;
+        const char *p=line+i;
+        char value[8];
+        size_t n=0;
+        while(*p && *p!=' ' && *p!='\t' && *p!='\r' && *p!='\n' && n+1<sizeof value) value[n++]=*p++;
+        value[n]=0;
+        while(*p==' ' || *p=='\t' || *p=='\r' || *p=='\n') p++;
+        if(p!=line+i && !*p) {
+            if(content_word(value,"card")) selected=1;
+            else if(content_word(value,"both")) selected=2;
+        }
+    }
+    fclose(file);
+    return selected;
+}
+
 static void info(CF value) {
+    int content=map_content();
+    LOG("HomeRoute map content %d",content);
     if (!is_dict(value)) return;
     CF old=CFDictionaryGetValue(value,&kDisplays);
     if(!is_array(old)) return;
@@ -352,7 +389,8 @@ static void info(CF value) {
     if(!list || !display) { if(list)CFRelease(list); if(display)CFRelease(display); return; }
     for(long i=0;i<CFArrayGetCount(old);i++) CFArrayAppendValue(list,CFArrayGetValueAtIndex(old,i));
     CFDictionarySetValue(display,&kUUID,&kID);
-    CFDictionarySetValue(display,&kInitialURL,&kMapURL);
+    CF initial=content==1 ? (CF)&kInstructionURL : content==2 ? (CF)&kClusterURL : (CF)&kMapURL;
+    CFDictionarySetValue(display,&kInitialURL,initial);
     CFDictionarySetInt64(display,&kType,111); CFDictionarySetInt64(display,&kWidth,832);
     CFDictionarySetInt64(display,&kHeight,720); CFDictionarySetInt64(display,&kFPS,15);
     CFDictionarySetInt64(display,&kPhysicalW,105); CFDictionarySetInt64(display,&kPhysicalH,92);

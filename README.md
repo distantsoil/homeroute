@@ -27,7 +27,7 @@
 
 HomeRoute is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package that shows a CarPlay map alongside the clock and vehicle widget on the stock Gen5W Home screen. The iPhone sends a separate map view. HomeRoute doesn't crop the main CarPlay display or draw directions on the car's own map.
 
-**HomeRoute 1.0.1** uses the package ID `homeroute`. Check [compatibility](#compatibility) before installing. GitHub’s **Download ZIP** contains source code, not a NEMESIS package.
+**HomeRoute 1.0.3** uses the package ID `homeroute`. Check [compatibility](#compatibility) before installing. Use the installer asset under [Releases](https://github.com/distantsoil/homeroute/releases), not GitHub’s **Download ZIP** for the source tree.
 
 ## Home screen
 
@@ -41,6 +41,10 @@ HomeRoute is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package that shows
 
 Both screenshots are from a US Kia EV6. Location and route details are obscured for privacy.
 
+## Map content setting
+
+In **NEMESIS Manager > My Packages > HomeRoute > Settings > Map content**, choose **Map**, **Turn card**, or **Map + turn card**. The setting takes effect the next time the phone connects. Saving it does not reboot the head unit or change the cluster or HUD guidance. Turn card and Map + turn card have not been tested on a car.
+
 ## Compatibility
 
 - **Head unit:** Gen5W with Android API 19, ARMv7 and a compatible factory Home map. The package accepts any model and firmware label. The store listing alone cannot confirm compatibility.
@@ -52,7 +56,9 @@ Earlier builds showed Apple Maps and Google Maps over wired CarPlay on a US EV6 
 
 ### Other vehicles and regions
 
-**Don't override a compatibility warning.** Preinstall code 2 means an unsupported or missing Android API level; code 3 means an unsupported or missing CPU architecture. If LivePatch rejects a target, report its name and the error message. Do not force the patch or change the base package to work around it.
+With CarPlay/AA 1.0.27, **1.0.3 passes offline install checks for 220 firmware listings**. The original Launcher patch failed on 112 of those, including Canadian Ioniq 5 `260206` and US Ioniq Electric `260507` builds. This is not on-car validation. The September receiver family is not supported.
+
+**Don't override a compatibility warning.** Preinstall code 2 means an unsupported or missing Android API level; code 3 means an unsupported or missing CPU architecture. An **unsupported CarPlay receiver** error means the installed CarPlay/AA files do not match the receiver HomeRoute can patch. If LivePatch rejects a target, report its name and the error message. Do not force the patch or change the base package to work around it.
 
 To [request a compatibility check](https://github.com/distantsoil/homeroute/issues/new?title=Compatibility%20request%3A%20), include the vehicle model, model year, market, full **Software Version** from the head unit, and installed NEMESIS and CarPlay/AA versions. No HomeRoute installation is needed. Leave out VINs, serial numbers, locations, routes and raw logs.
 
@@ -71,7 +77,7 @@ These results apply only to the tested receiver build. Original screenshots and 
 
 Building a custom Gen5W launcher? [Hosting a HomeRoute map in your launcher](docs/launcher-integration.md) explains how to size a map panel, handle taps and restore fallback content when the phone disconnects. [Download the PDF](docs/launcher-integration.pdf).
 
-The guide describes a proposed integration. HomeRoute 1.0.1 supports the factory Home screen only and does not expose a third-party SDK.
+The guide describes a proposed integration. HomeRoute 1.0.3 supports the factory Home screen only and does not expose a third-party SDK.
 
 ## Local build
 
@@ -87,7 +93,7 @@ python tools/build.py --stock <decoded-system> --sdk <Android-SDK>
 
 The decoder build also needs Git Bash, GNU Make (`HOMEROUTE_MAKE` can select its executable) and the [FFmpeg 6.1.7 source archive](https://ffmpeg.org/releases/ffmpeg-6.1.7.tar.xz) at `.local/ffmpeg-6.1.7.tar.xz` or supplied with `--ffmpeg-archive`. The builder checks the pinned archive hash before extracting it.
 
-Output: `dist/homeroute-1.0.1.zip`. The install ZIP carries exact-input binary deltas, its own decoder and Porter patches, not full OEM libraries. Only the install ZIP goes on the head unit; the accompanying `-ffmpeg-source-and-relink.zip` contains exact FFmpeg source, build instructions and relinkable objects. Distribute both together if sharing this build. Decoder tests use host FFmpeg to generate silent synthetic video. Review video-patent obligations before publication.
+Output: `dist/homeroute-1.0.3.zip`. The install ZIP carries exact-input binary deltas, its own decoder and Porter patches, not full OEM libraries. It includes the matching FFmpeg source and relink kit at `files/codec-notices/ffmpeg-source-and-relink.zip`. Decoder tests use host FFmpeg to generate silent synthetic video. Review video-patent obligations before publication.
 
 Build before running `python -m unittest tests.test_gates tests.test_patch.PatchTests`. The ARM checks run against the receiver images reconstructed from the current install ZIP, not a separately generated patch.
 
@@ -97,7 +103,7 @@ Run `python tools/make_social_preview.py` with Pillow to regenerate the [README 
 
 ## Rendering and diagnostics
 
-HomeRoute requests a map-only secondary display. It does not replace the primary CarPlay display or change pairing. When the phone map is visible, tapping it asks the stock CarPlay app to open Apple Maps. Otherwise the same tap still opens the stock navigation app.
+HomeRoute requests a separate secondary display. It does not replace the primary CarPlay display or change pairing. When the phone map is visible, tapping it asks the stock CarPlay app to open Apple Maps. Otherwise the same tap still opens the stock navigation app.
 
 The package status includes `sys.ehr.codec`, `sys.ehr.render` and `sys.ehr.home`: decoded/posted frame counts and aggregate brightness, texture/swap observations, and Home surface visibility. `sys.ehr.colors` reports the latest accepted H.264 color signal: video format, full-range flag, primaries, transfer and matrix. `-1` means the stream did not specify that field. `sys.ehr.order` shows submitted pictures, IDRs, last IDR, decoded pictures, and the local input ordinal of the latest decoded picture. `g/b/d/u` counts forward jumps, backwards steps, duplicates and unknown tags in decoded output. Reordering is expected for some streams, and these are local counters, not evidence of network packet loss. These counters contain no images or route data. Uninstall clears these properties.
 
