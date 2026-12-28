@@ -18,9 +18,10 @@ class BrandingTests(unittest.TestCase):
         self.meta = config['nemesis']
 
     def test_package_identity_and_migration_conflicts(self):
-        self.assertEqual(self.meta['id'], 'homeroutes')
+        self.assertEqual(self.meta['id'], 'homeroute')
         self.assertEqual(self.meta['name'], 'HomeRoute')
         dependencies = set(self.meta['depends'].split(','))
+        self.assertIn('!homeroutes', dependencies)
         self.assertIn('!ev.homeroutes', dependencies)
         self.assertIn('!projection.carplay-ultra', dependencies)
         self.assertIn('usb-handler@>=1.18.0', dependencies)

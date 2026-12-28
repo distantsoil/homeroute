@@ -76,11 +76,11 @@ public final class Bridge {
             String stage="Native receiver load";
             try {
                 status("sys.ehr.java","");
-                System.load("/data/nemesis/apps/homeroutes/files/libhomeroutes.so");
+                System.load("/data/nemesis/apps/homeroute/files/libhomeroutes.so");
                 stage="Receiver bindings";
                 if (!initialize()) throw new IllegalStateException("Receiver bindings unavailable");
                 stage="Software decoder load";
-                System.load("/data/nemesis/apps/homeroutes/files/libhomeroutes_codec.so");
+                System.load("/data/nemesis/apps/homeroute/files/libhomeroutes_codec.so");
                 stage="Renderer construction";
                 video=new Video(context);
             } catch (LinkageError | RuntimeException e) {

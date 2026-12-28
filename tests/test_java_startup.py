@@ -53,10 +53,10 @@ class JavaStartupTests(unittest.TestCase):
                     'private static void decoderDestroy(long handle) { DecoderFixture.destroy(handle); }',
             },
             'Bridge': {
-                'System.load("/data/nemesis/apps/homeroutes/files/libhomeroutes.so");':
-                    'DecoderFixture.load("/data/nemesis/apps/homeroutes/files/libhomeroutes.so");',
-                'System.load("/data/nemesis/apps/homeroutes/files/libhomeroutes_codec.so");':
-                    'DecoderFixture.load("/data/nemesis/apps/homeroutes/files/libhomeroutes_codec.so");',
+                'System.load("/data/nemesis/apps/homeroute/files/libhomeroutes.so");':
+                    'DecoderFixture.load("/data/nemesis/apps/homeroute/files/libhomeroutes.so");',
+                'System.load("/data/nemesis/apps/homeroute/files/libhomeroutes_codec.so");':
+                    'DecoderFixture.load("/data/nemesis/apps/homeroute/files/libhomeroutes_codec.so");',
                 'private static native boolean initialize();':
                     'private static boolean initialize() { return DecoderFixture.initialize(); }',
                 'private static native void ready();':

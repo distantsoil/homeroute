@@ -27,7 +27,7 @@
 
 HomeRoute is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package that shows a CarPlay map alongside the clock and vehicle widget on the stock Gen5W Home screen. The iPhone sends a separate map view. HomeRoute doesn't crop the main CarPlay display or draw directions on the car's own map.
 
-**HomeRoute 1.0.0** updates existing `homeroutes` installations in place. Check [compatibility](#compatibility) before installing. GitHub’s **Download ZIP** contains source code, not a NEMESIS package.
+**HomeRoute 1.0.0** uses the package ID `homeroute`. Check [compatibility](#compatibility) before installing. GitHub’s **Download ZIP** contains source code, not a NEMESIS package.
 
 ## Home screen
 
@@ -45,7 +45,7 @@ Both screenshots are from a US Kia EV6. Location and route details are obscured 
 
 - **Head unit:** US Kia EV6, Gen5W, May 2026 firmware `CVEV.USA.0000.V015.012.260507` (Android 4.4.2, API 19).
 - **Requirements:** NEMESIS 1.18.0 or later and the exact CarPlay/AA 1.0.27 receiver libraries inspected for this build. HomeRoute rejects newer or different libraries.
-- **Conflicts:** CarPlay Ultra changes the same receiver hooks. HomeRoute cannot run alongside it or the [old `ev.homeroutes` package](#moving-from-evhomeroutes).
+- **Conflicts:** CarPlay Ultra changes the same receiver hooks. HomeRoute cannot run alongside it or [earlier packages](#moving-from-earlier-packages) named `homeroutes` or `ev.homeroutes`.
 - **Phone:** CarPlay only. Google Maps on an iPhone uses CarPlay, not Android Auto. HomeRoute does not support Android Auto.
 
 On a US EV6, wired CarPlay showed Apple Maps and Google Maps. The driver also confirmed wireless CarPlay stayed connected on Home, tapping the map opened CarPlay, music continued during navigation, and the reverse camera took priority. Version 1.0.0 uses the same receiver and decoder tested in 0.2.19.
@@ -59,7 +59,7 @@ To [request a compatibility check](https://github.com/distantsoil/homeroute/issu
 Maintainers can compare the [read-only inventory](tools/inspect.sh) with the supported receiver files and check whether both launcher and CarPlay patches apply. Matching files alone don't establish support. Confirm the map, tap behavior, wireless stability, camera priority and clean removal on the target vehicle before expanding the store listing.
 
 ## How it works
-- LivePatch/Porter patches in a separate `homeroutes` package. No edits to another package's source or installed configuration; no firmware flashing.
+- LivePatch/Porter patches in a separate `homeroute` package. No edits to another package's source or installed configuration; no firmware flashing.
 - Bundled, source-built FFmpeg software decoder for the secondary map only. No global codec-list or stock decoder-library changes. HomeRoute uses signaled BT.601 or BT.709 and full or limited range. If accepted parameter sets disagree, the decoder uses the conservative BT.601 limited-range default for later pictures.
 - A sibling texture directly above the native Home map, beneath existing stock artwork/fade. It stays transparent until a frame is rendered. Native map remains underneath.
 - Only the system-UID Home process may supply a surface. An independent stream uses the existing receiver's session security APIs. No pairing bypass, external key files or key logging.
@@ -81,7 +81,7 @@ python tools/build.py --stock <decoded-system> --sdk <Android-SDK>
 
 The decoder build also needs Git Bash, GNU Make (`HOMEROUTE_MAKE` can select its executable) and the [FFmpeg 6.1.7 source archive](https://ffmpeg.org/releases/ffmpeg-6.1.7.tar.xz) at `.local/ffmpeg-6.1.7.tar.xz` or supplied with `--ffmpeg-archive`. The builder checks the pinned archive hash before extracting it.
 
-Output: `dist/homeroutes-1.0.0.zip`. NEMESIS displays **HomeRoute**; existing `homeroutes` versions keep the same package ID. The install ZIP carries exact-input binary deltas, its own decoder and Porter patches, not full OEM libraries. Only the install ZIP goes on the head unit; the accompanying `-ffmpeg-source-and-relink.zip` contains exact FFmpeg source, build instructions and relinkable objects. Distribute both together if sharing this build. Decoder tests use host FFmpeg to generate silent synthetic video. Review video-patent obligations before publication.
+Output: `dist/homeroute-1.0.0.zip`. The install ZIP carries exact-input binary deltas, its own decoder and Porter patches, not full OEM libraries. Only the install ZIP goes on the head unit; the accompanying `-ffmpeg-source-and-relink.zip` contains exact FFmpeg source, build instructions and relinkable objects. Distribute both together if sharing this build. Decoder tests use host FFmpeg to generate silent synthetic video. Review video-patent obligations before publication.
 
 Build before running `python -m unittest tests.test_gates tests.test_patch.PatchTests`. The ARM checks run against the receiver images reconstructed from the current install ZIP, not a separately generated patch.
 
@@ -105,9 +105,9 @@ Home restarts and failed window changes release the old display resources. A cal
 
 The decoder rejects pictures outside the negotiated size and the 832×720 map budget before allocating picture buffers, including size changes inside the video stream. The builder accepts only the reviewed native receiver inputs; matching a few patch locations is not sufficient.
 
-## Moving from ev.homeroutes
+## Moving from earlier packages
 
-If NEMESIS Manager lists `ev.homeroutes`, uninstall it first and wait for removal to finish. Confirm its LivePatch entries are gone before installing HomeRoute. If removal fails, don't force it, delete package folders or bypass conflict checks. If you already have `homeroutes` without the `ev.` prefix, update in place.
+If NEMESIS Manager lists `homeroutes` or `ev.homeroutes`, uninstall it first and let the head unit finish rebooting. Confirm its LivePatch entries are gone before installing `homeroute`. If removal fails, don't force it, delete package folders or bypass conflict checks.
 
 ## Credits
 
