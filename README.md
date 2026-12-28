@@ -67,6 +67,21 @@ Maintainers can compare the [read-only inventory](tools/inspect.sh) with the sup
 
 These results apply only to the tested receiver build. Original screenshots and firmware inputs stay private under `.local/`.
 
+## Build the store ZIP with GitHub Actions
+
+From **Actions → Build NEMESIS store ZIP → Run workflow**, select `stable`. Download the distribution artifact and extract it once. Upload only `homeroute-<version>.zip` to NEMESIS. Keep `SHA256SUMS` and the FFmpeg source and relink ZIP with the distribution. The workflow does not publish a release or submit to the store.
+
+This is a full source build. GitHub-hosted runners lack the private firmware inputs. Use a disposable, isolated Windows x64 runner labeled `homeroute-build` for the reviewed commit only. Never attach a personal machine or persistent runner to this public repository. Verify the queue and workflow before provisioning the single-job runner. Treat logs and artifacts as public. Without a matching runner the job stays queued.
+
+Install Git for Windows, PowerShell 7, Python 3.12 with Unicorn, JDK 17, Android SDK platform 30 (`ANDROID_HOME`) and GNU Make (`HOMEROUTE_MAKE`). Set `HOMEROUTE_INPUTS` to a directory outside the workspace with these entries:
+
+- `system/` (decoded system), `car/` (only the four receiver files listed below)
+- `ndk/` (NDK r21e `toolchains/llvm/prebuilt/windows-x86_64`), `porter/` (the two Java dependencies below)
+- `java/bak/` and `java/jdkdl/` (the tools normally under `%TEMP%`)
+- `hmg_nemesis/`, `projection.carplay-aa/` (reviewed source checkouts), `ffmpeg-6.1.7.tar.xz`
+
+Never commit this directory or upload it as an artifact.
+
 ## Local build
 
 The Windows build uses sibling checkouts of [hmg_nemesis](https://github.com/xwtk/hmg_nemesis) for Porter and packaging, and [projection.carplay-aa](https://github.com/xwtk/projection.carplay-aa) for `native/livepatch/strip_gnu_dynamic.py`. Neither checkout is modified.

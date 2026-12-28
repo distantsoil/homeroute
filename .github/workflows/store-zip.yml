@@ -1,0 +1,61 @@
+name: Build NEMESIS store ZIP
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/stable' && github.repository == 'distantsoil/homeroute'
+    runs-on: [self-hosted, Windows, X64, homeroute-build]
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          path: homeroute
+      - name: Prepare isolated build inputs
+        run: |
+          $inputs = $env:HOMEROUTE_INPUTS
+          if (!$inputs) { throw 'Set HOMEROUTE_INPUTS on the disposable build runner.' }
+          New-Item -ItemType Directory homeroute/.local/toolchain, projection.carplay-aa/native/livepatch | Out-Null
+          Copy-Item "$inputs/projection.carplay-aa/native/livepatch/strip_gnu_dynamic.py" projection.carplay-aa/native/livepatch/
+          Copy-Item "$inputs/porter" homeroute/.local/toolchain/ -Recurse
+          Copy-Item "$inputs/car" homeroute/.local/ -Recurse
+      - name: Build from source and exercise the packaged ARM gates
+        working-directory: homeroute
+        run: |
+          $inputs = $env:HOMEROUTE_INPUTS
+          $env:TEMP = "$inputs/java"
+          python tools/build.py --stock "$inputs/system" --sdk "$env:ANDROID_HOME" --ndk "$inputs/ndk" --nemesis "$inputs/hmg_nemesis" --ffmpeg-archive "$inputs/ffmpeg-6.1.7.tar.xz"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_branding.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_gates.py
+      - name: Check release files and write checksums
+        working-directory: homeroute/dist
+        run: |
+          $version = (Select-String -Path ../package/NEMESIS.data -Pattern '^package-version=(\d+(?:\.\d+)*)$').Matches.Groups[1].Value
+          if (!$version) { throw 'Missing package version' }
+          $name = "homeroute-$version"
+          $files = @("$name.zip", "$name-ffmpeg-source-and-relink.zip")
+          foreach ($file in $files) {
+            python -m zipfile -t $file
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          $files | ForEach-Object { (Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_ } | Set-Content SHA256SUMS -Encoding ascii
+          "PACKAGE=$name" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ env.PACKAGE }}-distribution
+          path: |
+            homeroute/dist/${{ env.PACKAGE }}.zip
+            homeroute/dist/${{ env.PACKAGE }}-ffmpeg-source-and-relink.zip
+            homeroute/dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
