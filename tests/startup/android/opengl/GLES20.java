@@ -9,7 +9,9 @@ public final class GLES20 {
         GL_LINK_STATUS=0x8b82, GL_TEXTURE_MIN_FILTER=0x2801, GL_TEXTURE_MAG_FILTER=0x2800,
         GL_LINEAR=0x2601, GL_TEXTURE_WRAP_S=0x2802, GL_TEXTURE_WRAP_T=0x2803, GL_CLAMP_TO_EDGE=0x812f,
         GL_FLOAT=0x1406, GL_TEXTURE0=0x84c0, GL_TRIANGLE_STRIP=5;
-    public static final int GL_NO_ERROR=0;
+    public static final int GL_NO_ERROR=0, GL_COLOR_BUFFER_BIT=0x4000;
+    public static final int[] viewport=new int[4];
+    public static int colorClears;
     public static int error, latchError, drawError;
     public static int glGetError() {
         int value=error; error=0;
@@ -61,7 +63,15 @@ public final class GLES20 {
                 throw new AssertionError("Deleted unrelated GL texture");
         deletedTextures+=count;
     }
-    public static void glViewport(int x, int y, int w, int h) {}
+    public static void glClearColor(float r, float g, float b, float a) {
+        if (r != 0 || g != 0 || b != 0 || a != 1) throw new AssertionError("Expected opaque black bars");
+    }
+    public static void glClear(int mask) {
+        if (mask == GL_COLOR_BUFFER_BIT) colorClears++;
+    }
+    public static void glViewport(int x, int y, int w, int h) {
+        viewport[0]=x; viewport[1]=y; viewport[2]=w; viewport[3]=h;
+    }
     public static void glUseProgram(int program) {}
     public static void glVertexAttribPointer(int index, int size, int type, boolean normalized, int stride, Buffer data) {}
     public static void glEnableVertexAttribArray(int index) {}

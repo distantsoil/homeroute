@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).parents[1]
 FILES = (
     "app/Launcher_WP3.apk", "app/Launcher_WP3.odex", "app/HKMC_DiPO.odex",
+    "app/HKMC_GPM.apk", "app/HKMC_GPM.odex",
     "lib/libCarPlay.so", "lib/libCarPlayCore.so", "lib/libCarPlayUtils.so",
     "lib/libCarPlayAndroid.so", "lib/libautoreceiver_infobank.so",
 )

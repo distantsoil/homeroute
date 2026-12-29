@@ -19,7 +19,7 @@ struct HrDecoder {
     AVPacket *packet;
     uint8_t *pending;
     int pending_size;
-    bool draining;
+    bool draining, auxiliary;
     int width, height;
     ColorSignal color;
     bool hasColor;
@@ -49,7 +49,7 @@ static void publish_order(const HrDecoder *d, bool ended) {
              display_count(d->lastIdr), display_count(d->output), display_count(d->source),
              display_count(d->gaps), display_count(d->backward), display_count(d->repeats),
              display_count(d->unknown));
-    __system_property_set("sys.ehr.order", value);
+    __system_property_set(d->auxiliary ? "sys.ehr.aa.order" : "sys.ehr.order", value);
 }
 
 static void track_output(HrDecoder *d, unsigned sequence) {
@@ -262,13 +262,13 @@ static bool supported_access_unit(const uint8_t *data, int size, int width, int 
     return true;
 }
 
-HrDecoder *hr_decoder_create(int width, int height) {
-    if (width <= 0 || width > 832 || height <= 0 || height > 720
-            || (width & 1) || (height & 1)) return NULL;
+static HrDecoder *create(int width, int height, bool auxiliary) {
+    if (!hr_decoder_dimensions_supported(width, height, auxiliary)) return NULL;
     HrDecoder *d = static_cast<HrDecoder *>(calloc(1, sizeof(HrDecoder)));
     if (!d) return NULL;
     d->width = width;
     d->height = height;
+    d->auxiliary = auxiliary;
     d->colorMode = -1;
     const AVCodec *avc = avcodec_find_decoder(AV_CODEC_ID_H264);
     d->codec = avc ? avcodec_alloc_context3(avc) : NULL;
@@ -283,6 +283,9 @@ HrDecoder *hr_decoder_create(int width, int height) {
     if (avcodec_open2(d->codec, avc, NULL) < 0) { hr_decoder_destroy(d); return NULL; }
     return d;
 }
+
+HrDecoder *hr_decoder_create(int width, int height) { return create(width, height, false); }
+HrDecoder *hr_decoder_create_aux(int width, int height) { return create(width, height, true); }
 
 static int submit(HrDecoder *d, const uint8_t *data, int size, unsigned kind, int mode) {
     if (!kind) {
@@ -341,7 +344,7 @@ int hr_decoder_decode(HrDecoder *d, const uint8_t *data, int size, HrPicture *pi
         char value[PROP_VALUE_MAX];
         snprintf(value, sizeof(value), "fmt=%d full=%d pri=%d trc=%d mat=%d",
                  signal.format, signal.full, signal.primaries, signal.transfer, signal.matrix);
-        __system_property_set("sys.ehr.colors", value);
+        __system_property_set(d->auxiliary ? "sys.ehr.aa.colors" : "sys.ehr.colors", value);
         d->color = signal;
         d->hasColor = true;
     }

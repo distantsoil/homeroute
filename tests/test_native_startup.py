@@ -1086,6 +1086,7 @@ EXPORT int ehr_test_receive(int stop_first) {
     def test_secondary_map_selection_preserves_primary_and_is_idempotent(self):
         startup = DisplayStartup(self.image, self.libraries)
         self.assertEqual(startup.initialize(), 1)
+        startup.settings = 'cp-resolution=540p\n'
         primary = {'type': 110, 'uuid': 'existing-main', 'initialURL': 'existing-main-content',
                    'widthPixels': 1920, 'heightPixels': 720, 'features': 10}
         main = startup.object(dict(primary))
@@ -1106,6 +1107,8 @@ EXPORT int ehr_test_receive(int stop_first) {
         self.assertEqual(alternate['type'], 111)
         self.assertEqual(alternate['initialURL'], 'maps:/car/instrumentcluster/map')
         self.assertEqual(alternate['primaryInputDevice'], 0)
+        self.assertEqual((alternate['widthPixels'], alternate['heightPixels']), (624, 540))
+        startup.settings = 'cp-resolution=native\n'
         startup.call('ehr_dispatch', 1, 1, info)
         self.assertEqual(startup.objects[info]['displays'], displays)
         self.assertEqual(len(startup.objects[displays]), 2)
@@ -1146,6 +1149,43 @@ EXPORT int ehr_test_receive(int stop_first) {
             'widthPhysical': 105, 'heightPhysical': 92, 'features': 0,
             'primaryInputDevice': 0,
         })
+
+    def test_secondary_resolution_and_content_are_reread_in_either_order(self):
+        startup = DisplayStartup(self.image, self.libraries)
+        self.assertEqual(startup.initialize(), 1)
+        startup.call('Java_ev_homeroutes_Bridge_ready', OBJECT, OBJECT + 0x100)
+        for choice, suffix in [('map', '/map'), ('card', '/instructioncard'), ('both', '')]:
+            content = f'map-content={choice}\n'
+            for resolution, size in [('540p', (624, 540)), ('native', (832, 720))]:
+                pixels = f'cp-resolution={resolution}\r\n'
+                for settings in (content + pixels, pixels + content):
+                    with self.subTest(settings=settings):
+                        display = self._info_display(startup, settings)
+                        self.assertEqual(display['type'], 111)
+                        self.assertEqual(display['initialURL'], 'maps:/car/instrumentcluster' + suffix)
+                        self.assertEqual((display['widthPixels'], display['heightPixels']), size)
+                        self.assertEqual((display['widthPhysical'], display['heightPhysical']), (105, 92))
+                        self.assertEqual(display['maxFPS'], 15)
+
+    def test_secondary_settings_default_independently_and_first_match_wins(self):
+        startup = DisplayStartup(self.image, self.libraries)
+        self.assertEqual(startup.initialize(), 1)
+        startup.call('Java_ev_homeroutes_Bridge_ready', OBJECT, OBJECT + 0x100)
+        cases = (
+            ('map-content=card x\ncp-resolution=540p \t', '/map', (624, 540)),
+            ('cp-resolution=unknown\nmap-content=card', '/instructioncard', (832, 720)),
+            ('cp-resolution=540P\nmap-content=both', '', (832, 720)),
+            ('map-content=both\ncp-resolution=540p extra\n', '', (832, 720)),
+            ('aa-resolution=540p\ncp-resolution=\n', '/map', (832, 720)),
+            ('cp-resolution=native\ncp-resolution=540p\n', '/map', (832, 720)),
+            ('map-content=card\nmap-content=both\ncp-resolution=540p', '/instructioncard', (624, 540)),
+            (None, '/map', (832, 720)),
+        )
+        for settings, suffix, size in cases:
+            with self.subTest(settings=settings):
+                display = self._info_display(startup, settings)
+                self.assertEqual(display['initialURL'], 'maps:/car/instrumentcluster' + suffix)
+                self.assertEqual((display['widthPixels'], display['heightPixels']), size)
 
     def test_secondary_content_change_applies_on_next_info_call(self):
         startup = DisplayStartup(self.image, self.libraries)

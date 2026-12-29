@@ -11,6 +11,7 @@ import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.util.Log;
 import android.view.Surface;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -18,9 +19,19 @@ import java.nio.FloatBuffer;
 
 /** Independent software AVC decoder; never opens the OEM Direct.Player decoder. */
 final class Video {
+    private static final int AA_WIDTH = 800, AA_HEIGHT = 480, AA_MAX_CONFIG = 65536;
     private final HandlerThread thread = new HandlerThread("HomeRoutes-video");
     private final Handler gl;
     private final Context appContext;
+    private final boolean androidAuto;
+    private boolean aaNeedsIdr = true;
+    int aaOptions;
+    private AaPacket firstAa, spareAa;
+    private int aaReceived, aaBusy, aaWaiting, aaAccepted;
+    private long aaNextRecovery;
+    private boolean cropCard;
+    private volatile int aaDecoded, aaSwaps;
+    private long aaLastArrival;
     private Capture capture;
     private long captureSession;
     private EGLDisplay display;
@@ -44,23 +55,35 @@ final class Video {
     private int timestampFlags, reportedTimestampFlags = -1;
     private long lastTimestamp;
 
-    Video(Context appContext) {
+    Video(Context appContext) { this(appContext,false); }
+
+    Video(Context appContext, boolean aa) {
         this.appContext=appContext;
+        androidAuto=aa;
         vertices.put(new float[]{-1,-1,0,0, 1,-1,1,0, -1,1,0,1, 1,1,1,1}).position(0);
         thread.start(); gl = new Handler(thread.getLooper());
         gl.post(new Runnable() { public void run() {
             String stage="Software decoder allocation";
             try {
-                long probe=decoderCreate(null,832,720);
+                long probe=androidAuto ? decoderCreateAa(null,AA_WIDTH,AA_HEIGHT) : decoderCreate(null,832,720);
                 if (probe == 0) throw new IllegalStateException("Independent software AVC decoder unavailable");
                 stage="Software decoder release";
                 decoderDestroy(probe);
                 stage="GL initialization";
                 initialize(); initialized = true;
+                if (androidAuto) {
+                    stage="AA frame buffers";
+                    firstAa=new AaPacket();
+                    spareAa=new AaPacket();
+                    configuration=ByteBuffer.allocate(AA_MAX_CONFIG);
+                    configuration.limit(0);
+                }
                 renderStatus("waiting-frame");
                 Bridge.rendererReady();
-            } catch (RuntimeException | LinkageError e) {
+            } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
                 initialized=false;
+                firstAa=spareAa=null;
+                configuration=null;
                 Bridge.startupFailure(stage,e);
                 releaseGraphics();
             }
@@ -112,6 +135,7 @@ final class Video {
         }
         int[] status = new int[1]; GLES20.glGetProgramiv(program,GLES20.GL_LINK_STATUS,status,0);
         if (status[0] == 0) throw new IllegalStateException("Shader link failed");
+        if (androidAuto) GLES20.glClearColor(0,0,0,1);
         p=GLES20.glGetAttribLocation(program,"p"); uv=GLES20.glGetAttribLocation(program,"uv");
         matrix=GLES20.glGetUniformLocation(program,"m"); image=GLES20.glGetUniformLocation(program,"image");
     }
@@ -253,27 +277,160 @@ final class Video {
         return outcome;
     }
 
+    void aaConfig(ByteBuffer data) {
+        if (data == null || !data.hasRemaining() || data.remaining() > AA_MAX_CONFIG) return;
+        synchronized (gate) {
+            // Config can arrive before MEDIA_START; it outlives the borrowed JNI view.
+            configuration.clear();
+            configuration.put(data.duplicate());
+            configuration.flip();
+            aaNeedsIdr=true;
+        }
+    }
+
+    void clearAaConfig() {
+        synchronized (gate) {
+            configuration.position(0);
+            configuration.limit(0);
+            aaNeedsIdr=true;
+        }
+    }
+
+    void beginAa(long session) {
+        aaReceived=aaBusy=aaWaiting=aaAccepted=aaDecoded=aaSwaps=0;
+        aaLastArrival=0;
+        aaNeedsIdr=true;
+        Log.i("HomeRouteAA","AA media start "+session);
+    }
+
+    void aaSnapshot(String event) {
+        long age=aaReceived==0 ? -1 : (System.nanoTime()-aaLastArrival)/1_000_000L;
+        Log.i("HomeRouteAA",event+" in="+aaReceived+" busy="+aaBusy+" waitIdr="+aaWaiting+
+            " queued="+aaAccepted+" decoded="+aaDecoded+" swaps="+aaSwaps+" lastRxMsAgo="+age);
+    }
+
+    // One advertised credit, plus one spare for a phone sending during eglSwapBuffers.
+    private final class AaPacket implements Runnable {
+        final ByteBuffer bytes=ByteBuffer.allocateDirect(Avc.MAX_FRAME);
+        long session;
+        int ticket, options;
+        boolean reset;
+
+        public void run() {
+            packetSession=session;
+            packetWidth=(options & 4)!=0 ? 1280 : AA_WIDTH;
+            packetHeight=(options & 4)!=0 ? 720 : AA_HEIGHT;
+            cropCard=(options & 8)!=0;
+            reconfigure=reset;
+            annexB=bytes;
+            try {
+                input.run();
+            } finally {
+                int completed=ticket;
+                synchronized (gate) { ticket=0; }
+                // The native callback enters Bridge with its lock held. Never invert that order.
+                aaConsumed(completed);
+            }
+        }
+    }
+
+    private void recoverAa(final int ticket, final long session) {
+        gl.post(new Runnable() { public void run() {
+            if (!Bridge.active(session)) return;
+            long now=System.nanoTime();
+            if (now<aaNextRecovery) {
+                gl.postDelayed(this,(aaNextRecovery-now)/1_000_000L+1);
+                return;
+            }
+            if (aaFocus(ticket,false)) {
+                aaNextRecovery=now+10_000_000_000L;
+                gl.postDelayed(new Runnable() { public void run() {
+                    // The expected MEDIA_STOP ends the Java session, not the display.
+                    aaFocus(ticket,true);
+                }},200);
+                frameReady=false;
+                Bridge.visible(target,session,false);
+            }
+        }});
+    }
+
+    boolean aaFrame(ByteBuffer data, long session, int ticket) {
+        if (data == null || !data.hasRemaining() || data.remaining() > Avc.MAX_FRAME) return false;
+        long now=System.nanoTime();
+        ++aaReceived;
+        boolean trace=aaReceived<=16 || aaReceived%30==0 || now-aaLastArrival>500_000_000L;
+        aaLastArrival=now;
+        synchronized (gate) {
+            AaPacket slot=firstAa.ticket==0 ? firstAa : spareAa;
+            if (slot.ticket!=0) {
+                if (!aaNeedsIdr || aaIdr(data)) recoverAa(ticket,session);
+                aaNeedsIdr=true;
+                if (++aaBusy==1 || trace) aaSnapshot("overrun");
+                return false;
+            }
+            if (aaNeedsIdr && (!aaIdr(data) || data.remaining() > Avc.MAX_FRAME - configuration.limit())) {
+                if (++aaWaiting==1 || trace) aaSnapshot("waiting-IDR");
+                return false;
+            }
+            slot.bytes.clear();
+            if (aaNeedsIdr) slot.bytes.put(configuration.array(),0,configuration.limit());
+            slot.bytes.put(data.duplicate());
+            slot.session=session;
+            slot.options=aaOptions;
+            slot.reset=aaNeedsIdr && configuration.limit()!=0;
+            slot.ticket=ticket;
+            if (!gl.post(slot)) {
+                slot.ticket=0;
+                aaNeedsIdr=true;
+                aaSnapshot("post-failed");
+                return false;
+            }
+            aaNeedsIdr=false;
+            ++aaAccepted;
+            if (trace) aaSnapshot("arrival");
+            return true;
+        }
+    }
+
+    private static boolean aaIdr(ByteBuffer packet) {
+        int start=packet.position();
+        // shortcut: inspect at most 64 KiB of prefix, revisit if the sender emits larger pre-slice metadata.
+        int end=start+Math.min(packet.remaining()-1,AA_MAX_CONFIG);
+        int zeros=0;
+        for (int i=start; i<end; i++) {
+            int value=packet.get(i) & 255;
+            if (value == 1 && zeros >= 2) {
+                int type=packet.get(i+1) & 31;
+                if (type == 5) return true;
+                if (type == 1) return false;
+            }
+            zeros=value == 0 ? zeros+1 : 0;
+        }
+        return false;
+    }
+
     private final Runnable input = new Runnable() { public void run() {
         int outcome=-1;
         failureStage="AVC decoder session";
         try {
             if (!Bridge.active(packetSession) || failedSession == packetSession) return;
             if (!initialized && !recoveryPending) return;
-            if (packetWidth < 1 || packetHeight < 1 || packetWidth > 832 || packetHeight > 720
+            if (packetWidth < 1 || packetHeight < 1 ||
+                    (packetWidth > 832 && !(androidAuto && packetWidth==1280 && packetHeight==720)) || packetHeight > 720
                     || (packetWidth & 1) != 0 || (packetHeight & 1) != 0)
                 throw new IllegalStateException("Invalid decoder dimensions");
             boolean configure=decoder == 0 || decoderSession != packetSession || reconfigure
                 || width != packetWidth || height != packetHeight;
             if (capture != null && captureSession != packetSession) finishCapture();
-            if (configure && capture == null) {
+            if (!androidAuto && configure && capture == null) {
                 capture=Capture.arm(appContext);
                 if (capture != null) {
                     captureSession=packetSession;
                     gl.postDelayed(capture,Capture.DURATION_MS);
                 }
             }
-            // Only bounded CPU work may hold the lease on the native buffers.
-            synchronized (gate) {
+            // Only bounded CPU work may hold the lease on CarPlay's native buffers.
+            if (!androidAuto) synchronized (gate) {
                 if (expired) return;
                 if (configure) {
                     byte[][] csd=Avc.configuration(header);
@@ -314,9 +471,9 @@ final class Video {
                 GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
                 frames = new SurfaceTexture(texture);
                 decoderSurface = new Surface(frames);
-                decoder=decoderCreate(decoderSurface,width,height);
+                decoder=androidAuto ? decoderCreateAa(decoderSurface,width,height) : decoderCreate(decoderSurface,width,height);
                 if (decoder == 0) throw new IllegalStateException("Independent software AVC decoder unavailable");
-                decode(configuration);
+                if (!androidAuto) decode(configuration);
             }
             if (!Bridge.active(packetSession)) return;
             decode(annexB);
@@ -324,7 +481,7 @@ final class Video {
         } catch (RuntimeException | LinkageError e) {
             sessionFailure(packetSession,e);
         } finally {
-            synchronized (gate) {
+            if (!androidAuto) synchronized (gate) {
                 result=outcome;
                 pending=false;
                 gate.notifyAll();
@@ -351,7 +508,11 @@ final class Video {
                 calibratedFrame=false;
                 gl.removeCallbacks(endCalibration);
             }
-            if (!frameReady) renderStatus("frame-posted");
+            if (!frameReady) {
+                if (androidAuto && decoded == 1) Log.i("HomeRouteAA","Auxiliary picture decoded");
+                renderStatus("frame-posted");
+            }
+            if (androidAuto) ++aaDecoded;
             presentFrame();
         }
     }
@@ -384,7 +545,24 @@ final class Video {
         if (!EGL14.eglMakeCurrent(display,window,window,context)) {
             windowFailure("Home context"); return;
         }
-        GLES20.glViewport(0,0,targetWidth,targetHeight); GLES20.glUseProgram(program);
+        int viewportWidth=targetWidth, viewportHeight=targetHeight;
+        if (androidAuto && (width==1280 || cropCard)) {
+            // Standard HD: the 832 active columns are centered. Clean: exclude the right card column.
+            int visible=width==1280 ? 832 : 512;
+            float scale=Math.max((float)targetWidth/visible,(float)targetHeight/height);
+            viewportWidth=Math.round(width*scale);
+            viewportHeight=Math.round(height*scale);
+        } else if (androidAuto) {
+            if (targetWidth * height > targetHeight * width)
+                viewportWidth=Math.max(1,targetHeight * width / height);
+            else
+                viewportHeight=Math.max(1,targetWidth * height / width);
+            if (viewportWidth != targetWidth || viewportHeight != targetHeight)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        }
+        GLES20.glViewport(cropCard ? 0 : (targetWidth-viewportWidth)/2,
+            (targetHeight-viewportHeight)/2,viewportWidth,viewportHeight);
+        GLES20.glUseProgram(program);
         vertices.position(0); GLES20.glVertexAttribPointer(p,2,GLES20.GL_FLOAT,false,16,vertices); GLES20.glEnableVertexAttribArray(p);
         vertices.position(2); GLES20.glVertexAttribPointer(uv,2,GLES20.GL_FLOAT,false,16,vertices); GLES20.glEnableVertexAttribArray(uv);
         GLES20.glUniformMatrix4fv(matrix,1,false,transform,0);
@@ -395,8 +573,13 @@ final class Video {
         if (!EGL14.eglSwapBuffers(display,window)) {
             windowFailure("Home frame swap"); return;
         }
+        if (androidAuto && (++aaSwaps<=16 || aaSwaps%30==0))
+            Log.i("HomeRouteAA","AA Home swap="+aaSwaps+" decoded="+aaDecoded);
         String stage=calibratedFrame ? "calibration" : "swap-ok";
-        if (!stage.equals(renderStage)) Bridge.status("sys.ehr.java","");
+        if (!stage.equals(renderStage)) {
+            if (androidAuto && !calibratedFrame) Log.i("HomeRouteAA","Auxiliary picture swapped");
+            Bridge.status("sys.ehr.java","");
+        }
         renderStatus(stage);
         Bridge.visible(target,decoderSession,true);
     }
@@ -440,7 +623,10 @@ final class Video {
         }
     }
 
+    private static native boolean aaFocus(int ticket, boolean resume);
+    private static native void aaConsumed(int ticket);
     private static native long decoderCreate(Surface surface, int width, int height);
+    private static native long decoderCreateAa(Surface surface, int width, int height);
     private static native int decoderDecode(long handle, ByteBuffer data, int size);
     private static native void decoderEndCalibration(long handle);
     private static native void decoderDestroy(long handle);

@@ -19,6 +19,8 @@ for file in \
     app/Launcher_WP3.apk \
     app/Launcher_WP3.odex \
     app/HKMC_DiPO.odex \
+    app/HKMC_GPM.apk \
+    app/HKMC_GPM.odex \
     lib/libCarPlay.so \
     lib/libCarPlayCore.so \
     lib/libCarPlayUtils.so \

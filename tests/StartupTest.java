@@ -7,8 +7,10 @@ import android.os.ServiceManager;
 import android.os.Binder;
 import android.os.SystemProperties;
 import android.util.Log;
+import java.io.File;
 import java.lang.reflect.Field;
 import java.nio.FloatBuffer;
+import java.nio.file.Files;
 import java.security.Permission;
 
 /** Host control-flow tests only: no JNI, real HandlerThread, Dalvik, codec or EGL. */
@@ -162,6 +164,108 @@ public final class StartupTest {
             "Exhausted publication retry did not retain its failure");
     }
 
+    // GPM's callback indexes the Java list, not the native discovery response.
+    public static final class VideoSink {
+        private final java.util.List<int[]> modes = new java.util.ArrayList<>();
+        private int[] selected;
+
+        public void nearestVideoConfiguration(int width, int height, int dpi, int realDpi, int fps, int depth) {
+            selected = new int[]{width, height, dpi, realDpi, fps, depth};
+        }
+
+        public void addSupportedConfiguration() {
+            modes.add(selected);
+        }
+    }
+
+    private static void aaVideoConfig() throws Exception {
+        for (int profile : new int[]{3,11,7,15}) {
+            VideoSink sink = new VideoSink();
+            AaSession.configureVideo(sink,profile);
+            int[] expected = profile == 3 || profile == 11 ? new int[]{800,480,160,160,30,0}
+                : profile == 15 ? new int[]{1280,720,240,160,30,0} : new int[]{832,720,240,160,30,0};
+            check(sink.modes.size() == 1 && java.util.Arrays.equals(sink.modes.get(0),expected),
+                "Wrong source mode at index zero for auxiliary profile "+profile);
+        }
+    }
+
+    private static void aaAdmission() throws Exception {
+        String usb="sys.ehr.aa.usb", stage="sys.ehr.aa.stage";
+        AaSession.cable(false);
+        check("cable-off".equals(SystemProperties.get(usb)), "Cable refusal lost");
+        AaSession.cable(true);
+        AaSession.admission(1,false);
+        check("start-blocked".equals(SystemProperties.get(usb)), "Busy receiver mistaken for phone refusal");
+        AaSession.admission(1,true);
+        AaSession.device(false);
+        check("device-blocked".equals(SystemProperties.get(usb)), "Device refusal lost");
+        AaSession.device(true);
+        check("device-allowed".equals(SystemProperties.get(usb)), "Per-phone approval lost");
+        SystemProperties.set("sys.ehr.aa_test","0");
+        AaSession.warm(null,1);
+        AaSession.start(new Object(),1);
+        check("primary-only".equals(SystemProperties.get(stage)), "Disabled USB was not primary-only");
+        SystemProperties.set(stage,"idle");
+        AaSession.warm(null,2);
+        AaSession.start(new Object(),2);
+        check("primary-only".equals(SystemProperties.get(stage)), "Wireless ignored Off");
+        SystemProperties.set("sys.ehr.aa_test","");
+        SystemProperties.set(stage,"idle");
+        AaSession.warm(null,0);
+        AaSession.start(new Object(),0);
+        check("idle".equals(SystemProperties.get(stage)) && get(AaSession.class,null,"supported")==null &&
+              DecoderFixture.loads==0 && HandlerThread.starts==0 && ServiceManager.publications==0,
+              "Idle path started auxiliary work");
+        SystemProperties.reject=true;
+        AaSession.device(false);
+        check("device-allowed".equals(SystemProperties.get(usb)), "Rejected diagnostic changed admission");
+    }
+
+    private static void aaProfile(File file, int expected) throws Exception {
+        for (int transport : new int[]{1,2,1}) {
+            check(AaSession.profile(file,transport)==expected, "Wrong saved view on transport "+transport);
+        }
+        check(AaSession.profile(file,0)==0 && AaSession.profile(file,3)==0,
+            "Offered a second screen on an unknown transport");
+    }
+
+    private static void aaProfiles() throws Exception {
+        File file=File.createTempFile("homeroute-settings-", ".txt");
+        try {
+            String cluster="map-content=card\r\naa-view=cluster\r\naa-resolution=native\r\naa-guidance=clean\r\n";
+            Files.write(file.toPath(),"map-content=both\n".getBytes("UTF-8"));
+            aaProfile(file,15);
+            for (String resolution : new String[]{"native","540p"}) {
+                Files.write(file.toPath(),("cp-resolution="+resolution+"\n"+cluster).getBytes("UTF-8"));
+                aaProfile(file,15);
+            }
+            for (String previous : new String[]{"standard","extended"}) {
+                Files.write(file.toPath(),(cluster+"aa-protocol="+previous).getBytes("UTF-8"));
+                aaProfile(file,15);
+            }
+            SystemProperties.set("sys.ehr.aa_test","0");
+            aaProfile(file,0);
+            SystemProperties.set("sys.ehr.aa_test","");
+            Files.write(file.toPath(),"aa-view=off".getBytes("UTF-8"));
+            aaProfile(file,0);
+            Files.write(file.toPath(),"aa-view=map\naa-guidance=clean".getBytes("UTF-8"));
+            aaProfile(file,5);
+            Files.write(file.toPath(),"aa-view=card\naa-resolution=480p\naa-guidance=clean".getBytes("UTF-8"));
+            aaProfile(file,2);
+            Files.write(file.toPath(),"aa-view=cluster\naa-resolution=480p\naa-guidance=standard".getBytes("UTF-8"));
+            aaProfile(file,3);
+            for (String malformed : new String[]{"aa-view=Cluster", "aa-resolution=720p", "aa-guidance=clean x",
+                    "aa-view=map\naa-view=cluster", "aa-guidance=clean\0","",cluster+new String(new char[4096])}) {
+                Files.write(file.toPath(),malformed.getBytes("UTF-8"));
+                aaProfile(file,0);
+            }
+            Files.delete(file.toPath());
+            aaProfile(file,0);
+        } finally {
+            Files.deleteIfExists(file.toPath());
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         switch (args[0]) {
             case "failure": failure(false); break;
@@ -176,6 +280,9 @@ public final class StartupTest {
             case "boot-wrong-binder": boot(true,true,true,false); break;
             case "boot-failed-graphics": publicationRetryWithFailedGraphics(); break;
             case "boot-unavailable": publicationStaysUnavailable(); break;
+            case "aa-profiles": aaProfiles(); break;
+            case "aa-video-config": aaVideoConfig(); break;
+            case "aa-admission": aaAdmission(); break;
             default: throw new AssertionError("Unknown startup case: " + args[0]);
         }
     }

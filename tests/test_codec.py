@@ -650,13 +650,61 @@ class CodecTests(unittest.TestCase):
 
     def test_creation_rejects_unsupported_dimensions_without_allocating(self):
         decoder = DecoderMachine()
-        for width, height in ((0, 720), (832, 0), (-2, 32), (834, 720), (832, 722), (31, 32), (32, 31)):
+        for width, height in ((0, 720), (832, 0), (-2, 32), (834, 720), (832, 722), (31, 32), (32, 31),
+                              (1280, 720)):
             with self.subTest(width=width, height=height):
                 heap = decoder.heap
                 self.assertEqual(decoder.call('hr_decoder_create', width, height), 0)
                 self.assertEqual(decoder.call('Java_ev_homeroutes_Video_decoderCreate',
                                               0, 0, 0, width, height), 0)
                 self.assertEqual(decoder.heap, heap)
+
+    def test_auxiliary_rejects_other_wide_dimensions_before_allocation(self):
+        decoder = DecoderMachine()
+        for width, height in ((834, 720), (1264, 720), (1280, 704), (1280, 736), (1296, 720)):
+            with self.subTest(width=width, height=height):
+                heap = decoder.heap
+                self.assertEqual(decoder.call('hr_decoder_create_aux', width, height), 0)
+                self.assertEqual(decoder.call('Java_ev_homeroutes_Video_decoderCreateAa',
+                                              0, 0, 1, width, height), 0)
+                self.assertEqual(decoder.heap, heap)
+                self.assertFalse(decoder.window_calls)
+
+    def test_carplay_reduced_picture_excludes_coded_padding(self):
+        # A 540-line picture occupies 544 coded rows. Only the visible rows belong on Home.
+        packet = subprocess.check_output([
+            'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'smptebars=size=624x540',
+            '-frames:v', '1', '-c:v', 'libx264', '-profile:v', 'baseline',
+            '-x264-params', 'threads=1', '-f', 'h264', 'pipe:1'])
+        decoder = DecoderMachine()
+        handle = decoder.call('hr_decoder_create', 624, 540)
+        self.assertNotEqual(handle, 0)
+        try:
+            scratch = decoder.allocate(len(packet))
+            decoder.uc.mem_write(scratch, packet)
+            self.assertEqual(decoder.call('hr_decoder_decode', handle, scratch, len(packet), OBJECT), 1)
+            self.assertEqual(decoder.picture()[:2], (624, 540))
+        finally:
+            decoder.call('hr_decoder_destroy', handle)
+
+    def test_auxiliary_decodes_720p_only_with_matching_sps(self):
+        packet = subprocess.check_output([
+            'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=black:size=1280x720',
+            '-frames:v', '1', '-c:v', 'libx264', '-profile:v', 'baseline',
+            '-x264-params', 'threads=1', '-f', 'h264', 'pipe:1'])
+        decoder = DecoderMachine()
+        handle = decoder.call('hr_decoder_create_aux', 1280, 720)
+        self.assertNotEqual(handle, 0)
+        scratch = decoder.allocate(len(packet))
+        try:
+            for invalid in (sps(832, 720), sps(1280, 704), sps(1296, 720, crop=(0, 8, 0, 0))):
+                decoder.uc.mem_write(scratch, invalid)
+                self.assertLess(decoder.call('hr_decoder_decode', handle, scratch, len(invalid), OBJECT), 0)
+            decoder.uc.mem_write(scratch, packet)
+            self.assertEqual(decoder.call('hr_decoder_decode', handle, scratch, len(packet), OBJECT), 1)
+            self.assertEqual(decoder.m.words(OBJECT + 12, 2), (1280, 720))
+        finally:
+            decoder.call('hr_decoder_destroy', handle)
 
     def test_decoded_output_mismatch_is_not_exposed(self):
         decoder = DecoderMachine()
@@ -718,6 +766,33 @@ class CodecTests(unittest.TestCase):
             self.assertEqual(seen, ['fmt=-1 full=-1 pri=-1 trc=-1 mat=-1', 'fmt=5 full=1 pri=9 trc=16 mat=6'])
         finally:
             decoder.call('hr_decoder_destroy', handle)
+
+    def test_auxiliary_720p_surface_posts_without_consuming_carplay_calibration(self):
+        d = DecoderMachine()
+        width, height = 1280, 720
+        pixels = width * height
+        y, u, v, output = (d.allocate(size) for size in (pixels, pixels // 4, pixels // 4, pixels * 4))
+        d.uc.mem_write(y, b'\x10' * pixels)
+        for plane in (u, v): d.uc.mem_write(plane, b'\x80' * (pixels // 4))
+        d.window_buffer = width, height, width, output
+        def picture(uc, address, size, context):
+            d.m.put(d.m.get(3), y, u, v, width, height, width, width//2, 0)
+            d.m.external_return(1)
+        hook = d.intercept('hr_decoder_decode', picture)
+        prefix = 'Java_ev_homeroutes_Video_decoder'
+        d.properties.update({'sys.ehr.pattern':'1','sys.ehr.codec':'carplay'})
+        handle = d.call(prefix+'CreateAa', 0, 0, 1, width, height)
+        try:
+            self.assertNotEqual(handle, 0)
+            self.assertEqual(d.call(prefix+'Decode', 0, 0, handle, 0, 0, 0), 1)
+            self.assertEqual(bytes(d.uc.mem_read(output, 4)), b'\x00\x00\x00\xff')
+            self.assertEqual(bytes(d.uc.mem_read(output + (pixels - 1) * 4, 4)), b'\x00\x00\x00\xff')
+            self.assertEqual(d.properties['sys.ehr.pattern'], '1')
+            self.assertEqual(d.properties['sys.ehr.codec'], 'carplay')
+            self.assertTrue(d.properties['sys.ehr.aa.codec'].startswith('posted '))
+        finally:
+            d.call(prefix+'Destroy', 0, 0, handle)
+            d.uc.hook_del(hook)
 
     def test_calibration_uses_normal_producer_buffer_and_returns_to_live_pixels(self):
         d = DecoderMachine()
@@ -822,7 +897,7 @@ class CodecTests(unittest.TestCase):
 
     def test_retained_codec_diagnostic_distinguishes_decode_and_post(self):
         decoder = DecoderMachine()
-        stats = decoder.allocate(48)
+        stats = decoder.allocate(struct.calcsize('<12I?3x'))  # HrCodecStats includes the auxiliary flag
         luma = decoder.allocate(12)
         decoder.uc.mem_write(luma, bytes([16, 16, 235, 235, 255, 255] * 2))
         decoder.m.put(OBJECT, luma, 0, 0, 4, 2, 6, 2)
@@ -843,7 +918,7 @@ class CodecTests(unittest.TestCase):
 
     def test_codec_diagnostics_are_bounded_and_probe_preserves_last_session(self):
         decoder = DecoderMachine()
-        stats = decoder.allocate(48)
+        stats = decoder.allocate(struct.calcsize('<12I?3x'))  # HrCodecStats includes the auxiliary flag
         luma = decoder.allocate(4)
         decoder.uc.mem_write(luma, bytes([16] * 4))
         decoder.m.put(OBJECT, luma, 0, 0, 2, 2, 2, 1)
@@ -884,6 +959,7 @@ class CodecTests(unittest.TestCase):
         elf = Elf(image)
         self.assertEqual(set(elf.symbols), {
             'Java_ev_homeroutes_Video_decoderCreate',
+            'Java_ev_homeroutes_Video_decoderCreateAa',
             'Java_ev_homeroutes_Video_decoderDecode',
             'Java_ev_homeroutes_Video_decoderEndCalibration',
             'Java_ev_homeroutes_Video_decoderDestroy',

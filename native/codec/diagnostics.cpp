@@ -67,5 +67,5 @@ void hr_codec_event(HrCodecStats *stats, HrCodecEvent event, int result, const H
              bounded_size(stats->y_stride), bounded_size(stats->uv_stride),
              stats->decoded ? stats->y_min : -1, stats->decoded ? stats->y_max : -1,
              stats->decoded ? stats->y_mean : -1);
-    __system_property_set("sys.ehr.codec", value);
+    __system_property_set(stats->auxiliary ? "sys.ehr.aa.codec" : "sys.ehr.codec", value);
 }

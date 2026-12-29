@@ -13,6 +13,7 @@ struct HrCodecStats {
     unsigned input, decoded, posted;
     int width, height, y_stride, uv_stride, y_min, y_max, y_mean;
     int stage, result;
+    bool auxiliary;
 };
 extern "C" void hr_codec_event(HrCodecStats *, HrCodecEvent, int result, const HrPicture *);
 #endif

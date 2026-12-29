@@ -1,5 +1,7 @@
 # HomeRoute
 
+**HomeRoute 1.2.0** brings wired and wireless Android Auto to the Gen5W Home screen alongside CarPlay. Tap the mini-map to open the connected phone’s projection app. Disconnect the phone to return to the built-in map.
+
 <p align="center">
   <a href="social-preview.png"><img src="assets/social/homeroute-readme-banner.png" alt="HomeRoute: a CarPlay map on the Gen5W Home screen. View the social preview." width="100%"></a>
 </p>
@@ -25,9 +27,9 @@
   <a href="https://github.com/distantsoil/homeroute"><img src="https://img.shields.io/badge/source-GitHub-181717?logo=github" alt="HomeRoute source on GitHub"></a>
 </p>
 
-HomeRoute is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package that shows a CarPlay map alongside the clock and vehicle widget on the stock Gen5W Home screen. The iPhone sends a separate map view. HomeRoute doesn't crop the main CarPlay display or draw directions on the car's own map.
+HomeRoute is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package. The phone sends a separate view for the factory Home screen. HomeRoute doesn’t crop the main projection display or draw directions on the car’s own map.
 
-**HomeRoute 1.0.6** (`homeroute`) fixes an installation error in 1.0.5. On some head units, the installer could stop at `libCarPlayCore.so` before checking whether the receiver was supported. Check [compatibility](#compatibility) before installing. GitHub’s **Download ZIP** contains source code, not an installer.
+Check [compatibility](#compatibility) before installing. GitHub’s **Download ZIP** contains source code, not an installer.
 
 ## Home screen
 
@@ -35,28 +37,41 @@ HomeRoute is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package that shows
 
 ![Kia EV6 Home screen with the stock navigation map](assets/home-stock-redacted.png)
 
-**HomeRoute** shows the iPhone’s map in the same space. Tap the map to open CarPlay. Disconnect the phone to return to the built-in map.
+**HomeRoute** shows the phone’s map in the same space. This example shows Google Maps over CarPlay.
 
 ![Kia EV6 Home screen showing Google Maps through CarPlay with HomeRoute](assets/home-google-maps-redacted.png)
 
 Both screenshots are from a US Kia EV6. Location and route details are obscured for privacy.
 
-## Map content setting
+## Android Auto settings
 
-In **NEMESIS Manager > My Packages > HomeRoute > Settings > Map content**, choose **Map**, **Turn card**, or **Map + turn card**. The setting takes effect the next time the phone connects. Saving it does not reboot the head unit or change the cluster or HUD guidance. Turn card and Map + turn card have not been tested on a car.
+In **NEMESIS Manager > My Packages > HomeRoute > Settings**, start with **Cluster + Native Home + Clean**. Reconnect the phone after changing a setting.
+
+- **View:** Cluster requests a second picture for Home, not the physical instrument panel. Map can show an angled view with guidance overlays. Turn card requests maneuver information instead of a full map. Off keeps Android Auto on the main screen only.
+- **Resolution:** Native Home is the default. Try 480p for compatibility.
+- **Guidance:** Clean uses the left part of a 1280×720 Cluster picture to leave out the right-hand turn card. This can crop map detail. Standard uses an 832×720 area. The phone controls the camera angle and card layout.
+
+We tested wired and wireless Android Auto on a US EV6. One wireless session froze after navigation started. The map updated normally after rebooting, including after switching between Home and full-screen Android Auto. The cause of the freeze is unknown.
+
+## CarPlay settings
+
+In **NEMESIS Manager > My Packages > HomeRoute > Settings**, choose **CarPlay Display Mode** (previously Map content): **Map**, **Turn card**, or **Map + turn card**. Your saved choice carries over. The two turn-card modes still need vehicle testing.
+
+**CarPlay Resolution** requests **Native (832×720)** by default or **Reduced (624×540)** for the Home picture. Both keep the same proportions and 15 fps limit. Reduced is experimental. Reconnect the iPhone to apply either setting. Neither changes the main display, instrument cluster or HUD.
 
 ## Compatibility
 
-- **Head unit:** Gen5W with Android API 19, ARMv7 and a compatible factory Home map. The package accepts any model and firmware label. The store listing alone cannot confirm compatibility.
+- **Head unit:** Gen5W with Android API 19, ARMv7 and a compatible factory Home map. No model or regional allowlist.
+- **Android Auto:** LivePatch skips a missing GPM target. If present, it must patch successfully. HomeRoute only offers a second display on recognized receiver binaries with the reviewed shutdown path. Other receivers keep primary projection only. The two reviewed binaries are from the May 2026 US EV6, stock and with Turn-by-Turn 1.4.6 plus EV Routing 1.3.4. Identical files can occur on other models. CarPlay compatibility does not establish Android Auto compatibility.
 - **Requirements:** NEMESIS 1.18.0 or later and CarPlay/AA 1.0.27 or later. LivePatch must be able to patch both Launcher and DiPO. Both receiver libraries must match the reviewed CarPlay/AA 1.0.27 inputs. A version number alone is not sufficient.
 - **Conflicts:** CarPlay Ultra changes the same receiver hooks. HomeRoute cannot run alongside it or [earlier packages](#moving-from-earlier-packages) named `homeroutes` or `ev.homeroutes`.
-- **Phone:** CarPlay only. Google Maps on an iPhone uses CarPlay, not Android Auto. HomeRoute does not support Android Auto.
+- **Phone:** CarPlay or Android Auto. Google Maps on an iPhone uses CarPlay.
 
 Earlier builds showed Apple Maps and Google Maps over wired CarPlay on a US EV6 with May 2026 firmware `260507`. With 0.2.19 the driver confirmed wireless CarPlay stayed connected on Home, tapping the map opened CarPlay, music continued during navigation, and the reverse camera took priority. These observations do not establish support for other vehicles.
 
 ### Other vehicles and regions
 
-HomeRoute includes two receiver layouts in one installer. The first was observed on a US EV6 (`260507`), the second on a US K5 (`260903`). Thanks to [Nyx-Asteria](https://github.com/Nyx-Asteria/homeroute/commit/7010e67ec695d02174ac248f92b1fb904dc4b0422e288e00efdc41416937bff0) for identifying the second layout. The installer selects by file contents, not model name or date. The second layout has not been tested on a car by this project.
+HomeRoute includes two CarPlay receiver layouts in one installer. The first was observed on a US EV6 (`260507`), the second on a US K5 (`260903`). Thanks to [Nyx-Asteria](https://github.com/Nyx-Asteria/homeroute/commit/7010e67ec695d02174ac248f92b1fb904dc4b0422e288e00efdc41416937bff0) for identifying the second layout. The installer selects by file contents, not model name or date. The second layout has not been tested on a car by this project.
 
 LivePatch processes each library separately. If only one display patch loads or the two patches do not match, HomeRoute leaves the secondary map off. A successful installation alone does not confirm the phone will send a map.
 
@@ -92,12 +107,12 @@ Use an authorized decoded firmware tree. Supply the effective CarPlay/AA 1.0.27 
 The [builder](tools/build.py) expects NDK r21e targeting API 19, Android SDK platform 30, Java 17, `%TEMP%/jdkdl/r8.jar`, and `%TEMP%/bak/baksmali.jar` with its smali dependencies in `%TEMP%/bak/jars/`. Full upstream Guava 27.1-android and failureaccess 1.0.1 JARs belong in `.local/toolchain/porter/`; the pruned CLI-tool copies are not compatible with Porter's assembler. The builder does not download firmware or install anything.
 
 ```text
-python tools/build.py --stock <decoded-system> --sdk <Android-SDK> --receiver .local/car --receiver-b .local/firmware-crawl/native-replay/september-family-observed-k5-1.0.27
+python tools/build.py --stock <decoded-system> --sdk <Android-SDK> --receiver .local/car --receiver-b .local/firmware-crawl/native-replay/september-family-observed-k5-1.0.27 --gpm-stock <reviewed-EV6-GPM-app-directory> --gpm-base-delta <CarPlay-AA-1.0.27-HKMC_GPM.delta> --gpm-base-fp <CarPlay-AA-1.0.27-fp-HKMC_GPM.zip>
 ```
 
 The decoder build also needs Git Bash, GNU Make (`HOMEROUTE_MAKE` can select its executable) and the [FFmpeg 6.1.7 source archive](https://ffmpeg.org/releases/ffmpeg-6.1.7.tar.xz) at `.local/ffmpeg-6.1.7.tar.xz` or supplied with `--ffmpeg-archive`. The builder checks the pinned archive hash before extracting it.
 
-Output: `dist/homeroute-1.0.6.zip`. The install ZIP carries exact-input binary deltas, its own decoder and Porter patches, not full OEM libraries. It includes the matching FFmpeg source and relink kit at `files/codec-notices/ffmpeg-source-and-relink.zip`. Decoder tests use host FFmpeg to generate silent synthetic video. Review video-patent obligations before publication.
+Output: `dist/homeroute-1.2.0.zip`. The install ZIP carries exact-input binary deltas, its own decoder and Porter patches, not full OEM libraries. It includes the matching FFmpeg source and relink kit at `files/codec-notices/ffmpeg-source-and-relink.zip`. Decoder tests use host FFmpeg to generate silent synthetic video. Review video-patent obligations before publication.
 
 Run `HOMEROUTE_PATCH_SHELL=mksh python3 tests/test_scripts.py -k patch_wrapper` on Linux to check receiver selection with Android-style shell patterns. Bash alone does not catch the 1.0.5 parsing bug.
 
@@ -109,7 +124,19 @@ Run `python tools/make_social_preview.py` with Pillow to regenerate the [README 
 
 ## Rendering and diagnostics
 
-HomeRoute requests a separate secondary display. It does not replace the primary CarPlay display or change pairing. When the phone map is visible, tapping it asks the stock CarPlay app to open Apple Maps. Otherwise the same tap still opens the stock navigation app.
+### Android Auto
+
+Test while parked. If primary projection fails, disconnect and select **Off** before reconnecting. For diagnostics, `nemesis root -c 'setprop sys.ehr.aa_test 0'` disables the extra offer until reboot or until the property is cleared. An unavailable settings file leaves the primary session alone.
+
+For wired tests, start `adb logcat -v time HomeRouteAA:I '*:S'` before plugging in. For wireless tests, use a USB logger instead of Wi-Fi ADB. Look for `transport=wireless`, `stage=registered`, the selected resolution and Home swaps. `wireless-start-allowed` alone confirms only the main connection was allowed. `sys.ehr.aa.usb` retains the last USB decision, which can include the logger stick. Check `sys.ehr.aa.stage`, `sys.ehr.aa.render` and `sys.ehr.aa.home`, then confirm a changing picture by eye. Share only stage observations, never raw logs or route data.
+
+For a logo or frozen map, start guidance on the main display, switch to Home for at least 60 seconds, return to projection, then disconnect. `primary=2` means native focus and `primary=1` projected. Compare `in`, `busy`, `waitIdr`, `queued`, `decoded` and `swaps` at each transition. Decoding can continue without swaps while the map is hidden. A swap can reuse an old picture. At stop compare native `rx`, `valid`, `refused` and ACK counts with the final decoder totals.
+
+Home video has a spare frame slot for bursts. If both slots fill, HomeRoute waits for a keyframe and briefly switches **only the secondary display** out of projection and back to request a fresh picture. Look for `overrun`, `AA recovery focus=2`, `AA recovery focus=1`, then new swaps. Recovery is rate-limited to once per ten seconds.
+
+### CarPlay
+
+When the iPhone map is visible, tapping it asks the stock CarPlay app to open Apple Maps. Without a projected map the same tap opens the stock navigation app.
 
 The package status includes `sys.ehr.codec`, `sys.ehr.render` and `sys.ehr.home`: decoded/posted frame counts and aggregate brightness, texture/swap observations, and Home surface visibility. `sys.ehr.colors` reports the latest accepted H.264 color signal: video format, full-range flag, primaries, transfer and matrix. `-1` means the stream did not specify that field. `sys.ehr.order` shows submitted pictures, IDRs, last IDR, decoded pictures, and the local input ordinal of the latest decoded picture. `g/b/d/u` counts forward jumps, backwards steps, duplicates and unknown tags in decoded output. Reordering is expected for some streams, and these are local counters, not evidence of network packet loss. These counters contain no images or route data. Uninstall clears these properties.
 

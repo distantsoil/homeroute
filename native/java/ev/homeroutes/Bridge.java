@@ -11,7 +11,7 @@ import android.util.Log;
 import android.view.Surface;
 import java.nio.ByteBuffer;
 
-/** Lives in DiPO. Only the system-UID launcher can supply a rendering surface. */
+/** Runs independently in DiPO and GPM. Only the system UID can supply a rendering surface. */
 public final class Bridge {
     private static Video video;
     private static IBinder owner;
@@ -22,6 +22,7 @@ public final class Bridge {
     private static boolean sessionOpen;
     private static int stopping;
     private static boolean loaded, rendererInitialized;
+    private static volatile boolean androidAuto;
     private static final IBinder.DeathRecipient death = new IBinder.DeathRecipient() {
         public void binderDied() { synchronized (Bridge.class) {
             if (owner != null && !owner.isBinderAlive()) {
@@ -70,34 +71,47 @@ public final class Bridge {
     };
 
     public static synchronized void boot(Context context) {
-        if (loaded) return;
+        if (loaded || androidAuto) return;
         boolean first = video == null;
-        if (first) {
-            String stage="Native receiver load";
-            try {
-                status("sys.ehr.java","");
+        if (!first || startRenderer(context)) publishSurfaceService(first);
+    }
+
+    public static synchronized boolean bootAa(Context context) {
+        if (video != null && !androidAuto) return false;
+        androidAuto=true;
+        if (video == null && !startRenderer(context)) return false;
+        if (!loaded) publishSurfaceService(false);
+        return loaded && rendererInitialized;
+    }
+
+    private static boolean startRenderer(Context context) {
+        String stage="Native receiver load";
+        try {
+            status("sys.ehr.java","");
+            if (!androidAuto) {
                 System.load("/data/nemesis/apps/homeroute/files/libhomeroutes.so");
                 stage="Receiver bindings";
                 if (!initialize()) throw new IllegalStateException("Receiver bindings unavailable");
-                stage="Software decoder load";
-                System.load("/data/nemesis/apps/homeroute/files/libhomeroutes_codec.so");
-                stage="Renderer construction";
-                video=new Video(context);
-            } catch (LinkageError | RuntimeException e) {
-                startupFailure(stage,e);
-                return;
             }
+            stage="Software decoder load";
+            System.load("/data/nemesis/apps/homeroute/files/libhomeroutes_codec.so");
+            stage="Renderer construction";
+            video=new Video(context,androidAuto);
+            return true;
+        } catch (LinkageError | RuntimeException e) {
+            startupFailure(stage,e);
+            return false;
         }
-        publishSurfaceService(first);
     }
 
     private static synchronized void publishSurfaceService(boolean retryIfMissing) {
         if (loaded) return;
         try {
             Class<?> manager=Class.forName("android.os.ServiceManager");
-            manager.getMethod("addService",String.class,IBinder.class).invoke(null,HomeSurface.SERVICE,service);
+            String name=androidAuto ? HomeSurface.AA_SERVICE : HomeSurface.SERVICE;
+            manager.getMethod("addService",String.class,IBinder.class).invoke(null,name,service);
             // API19 addService logs RemoteException without propagating it.
-            if (manager.getMethod("checkService",String.class).invoke(null,HomeSurface.SERVICE) != service) {
+            if (manager.getMethod("checkService",String.class).invoke(null,name) != service) {
                 // DiPO calls boot only on service creation; retry transient missing publication once.
                 if (retryIfMissing) new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
                     public void run() { publishSurfaceService(false); }
@@ -115,6 +129,7 @@ public final class Bridge {
     public static void ended() {
         boolean stopNative;
         synchronized (Bridge.class) {
+            if (androidAuto) return;
             stopping++;
             sessionOpen=false;
             notifyVisible(false);
@@ -167,6 +182,7 @@ public final class Bridge {
     }
     static void status(String key, String value) {
         // Boot logcat can be lost before wireless ADB returns; leave native failure detail intact.
+        if (androidAuto) key="sys.ehr.aa."+key.substring("sys.ehr.".length());
         try {
             Class.forName("android.os.SystemProperties").getMethod("set",String.class,String.class)
                     .invoke(null,key,value);
@@ -180,7 +196,34 @@ public final class Bridge {
     }
     private static void enableReceiver() {
         status("sys.ehr.java","");
-        ready();
+        if (!androidAuto) ready();
+    }
+
+    static synchronized void aaOptions(int flags) {
+        video.aaOptions=flags;
+    }
+
+    public static synchronized void aaStarted() {
+        if (androidAuto && loaded && rendererInitialized) video.beginAa(started());
+    }
+
+    public static synchronized void aaConfig(ByteBuffer data) {
+        if (androidAuto && loaded && rendererInitialized) video.aaConfig(data);
+    }
+
+    public static synchronized boolean aaFrame(ByteBuffer data, int ticket) {
+        return androidAuto && sessionOpen && video.aaFrame(data,session,ticket);
+    }
+
+    static synchronized void aaPrimaryFocus(int mode) {
+        if (androidAuto && sessionOpen) video.aaSnapshot("primary="+mode);
+    }
+
+    public static synchronized void aaStopped() {
+        if (!androidAuto || video == null || !rendererInitialized) return;
+        if (sessionOpen) video.aaSnapshot("stop");
+        video.clearAaConfig();
+        stopped(session);
     }
     private static int frame(ByteBuffer header, ByteBuffer data, int nalLength, int width, int height, boolean first, long token) {
         Video current;
