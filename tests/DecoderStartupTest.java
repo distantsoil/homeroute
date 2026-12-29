@@ -8,6 +8,7 @@ import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Parcel;
+import android.os.ServiceManager;
 import android.os.SystemProperties;
 import android.util.Log;
 import android.view.Surface;
@@ -120,6 +121,7 @@ public final class DecoderStartupTest {
         initialize();
         check(DecoderFixture.readyCalls == 1 && DecoderFixture.creates == 1 && DecoderFixture.destroys == 1,
             "Native readiness did not follow real probe allocation and release");
+        check(DecoderFixture.width == 832 && DecoderFixture.height == 720,"Probe missed the CarPlay map bounds");
         check(Log.errors == 0,"Successful initialization logged a failure");
     }
     private void probeRelease() throws Exception {
@@ -707,7 +709,142 @@ public final class DecoderStartupTest {
         check("waiting-frame".equals(SystemProperties.values.get("sys.ehr.render")),"Stopped renderer status stale");
     }
 
+    private static void androidAuto(boolean configChange) throws Exception {
+        Method boot=Bridge.class.getMethod("bootAa",Context.class);
+        IBinder cp=new Binder();
+        ServiceManager.service=cp;
+        check(!(Boolean)boot.invoke(null,new Context()),"AA advertised before the renderer warmed up");
+        Video video=(Video)get(Bridge.class,null,"video");
+        Handler gl=(Handler)get(Video.class,video,"gl");
+        gl.runAll();
+        check((Boolean)boot.invoke(null,new Context()),"AA renderer did not become available");
+        IBinder aa=ServiceManager.checkService("homeroutes.aa");
+        check(aa != null && aa != cp && ServiceManager.checkService("homeroutes") == cp,
+            "GPM did not publish its own separate surface service");
+        check(DecoderFixture.loads == 1 && DecoderFixture.initializations == 0 && DecoderFixture.readyCalls == 0,
+            "GPM initialized the CarPlay receiver");
+        check(DecoderFixture.width == 800 && DecoderFixture.height == 480,"Probe missed the GPM map bounds");
+
+        Owner owner=new Owner();
+        Surface target=new Surface();
+        Parcel data=Parcel.obtain();
+        try {
+            data.writeInterfaceToken(HomeSurface.TOKEN);
+            data.writeInt(73); data.writeStrongBinder(owner);
+            data.writeInt(832); data.writeInt(720); data.writeInt(1); target.writeToParcel(data,0);
+            check(aa.transact(1,data,null,0),"AA surface rejected");
+        } finally { data.recycle(); }
+        gl.runAll();
+        byte[] config={0,0,1,0x67,0x42,0,0,0,1,0x68,0x12};
+        byte[] idr={0,0,1,0x65,0x22};
+        byte[] delta={0,0,0,1,0x41,0x33};
+        ByteBuffer borrowed=ByteBuffer.allocateDirect(config.length+2);
+        borrowed.put((byte)99).put(config).put((byte)98);
+        borrowed.position(1); borrowed.limit(1+config.length);
+        Bridge.aaConfig(borrowed.asReadOnlyBuffer());
+        borrowed.put(1,(byte)99); // The native owner may overwrite these bytes after JNI returns.
+        gl.runAll();
+        check(DecoderFixture.packets.isEmpty(),"Config decoded before the auxiliary stream started");
+        Bridge.aaStarted();
+        Bridge.aaConfig(ByteBuffer.allocate(65537));
+        ByteBuffer tooLarge=ByteBuffer.allocate(2*1024*1024+1);
+        tooLarge.put(idr).position(0);
+        check(!Bridge.aaFrame(tooLarge,1),"Oversized frame held a credit");
+        gl.runAll();
+        check(DecoderFixture.packets.isEmpty(),"Oversized AA input reached the codec");
+
+        byte[] expected=ByteBuffer.allocate(config.length+idr.length).put(config).put(idr).array();
+        borrowed.clear(); borrowed.put((byte)99).put(idr).put((byte)98);
+        borrowed.position(1); borrowed.limit(1+idr.length);
+        ByteBuffer view=borrowed.asReadOnlyBuffer();
+        DecoderFixture.results.add(1);
+        check(Bridge.aaFrame(view,2),"First AA picture refused");
+        check(view.position() == 1 && view.limit() == 1+idr.length,"AA consumed the borrowed view");
+        borrowed.put(1,(byte)99);
+        check(DecoderFixture.packets.isEmpty() && DecoderFixture.credits.isEmpty(),
+            "Router waited for decode or acknowledged borrowed input early");
+        gl.runAll();
+        check(DecoderFixture.width == 800 && DecoderFixture.height == 480,"AA decoder lost its fixed bounds");
+        check(DecoderFixture.packets.size() == 1 && Arrays.equals(expected,DecoderFixture.packets.get(0)),
+            "AA altered Annex B, used stale native storage, or queued an extra picture");
+        check(DecoderFixture.credits.equals(Arrays.asList(2)) && DecoderFixture.outstanding==0,
+            "First credit was not returned after consuming the texture");
+        check(Arrays.equals(new int[]{0,110,832,499},GLES20.viewport) && GLES20.colorClears == 1,
+            "AA picture was stretched, cropped, or did not clear the letterbox");
+        owner.expect("73:true");
+
+        for (int i=3;i<=10;i++) {
+            DecoderFixture.results.add(1);
+            check(Bridge.aaFrame(ByteBuffer.wrap(delta),i),"Dependent picture rejected after credit return");
+            gl.runAll();
+            check(DecoderFixture.credits.get(i-2)==i && Arrays.equals(delta,DecoderFixture.packets.get(i-2)),
+                "Lost or reordered a dependent picture after the logo");
+        }
+        check(EGL14.swaps==9,"AA froze at the first keyframe");
+        Bridge.aaPrimaryFocus(2);
+        DecoderFixture.results.add(1);
+        DecoderFixture.results.add(1);
+        byte[] next={0,0,1,0x41,0x44};
+        DecoderFixture.duringDecode=() -> {
+            check(Bridge.aaFrame(ByteBuffer.wrap(next),12),"Frame arriving during a swap was lost");
+            next[4]=0;
+        };
+        check(Bridge.aaFrame(ByteBuffer.wrap(delta),11),"Native focus stopped the Home stream");
+        gl.runAll();
+        check(EGL14.swaps==11 && DecoderFixture.packets.get(10)[4]==0x44 &&
+            DecoderFixture.credits.subList(9,11).equals(Arrays.asList(11,12)) && DecoderFixture.focus.isEmpty(),
+            "Burst corrupted borrowed input, reordered credits or triggered unnecessary recovery");
+        check(Bridge.aaFrame(ByteBuffer.wrap(delta),20) && Bridge.aaFrame(ByteBuffer.wrap(delta),21),
+            "Spare frame slot was not reusable");
+        if (configChange) {
+            Bridge.aaConfig(ByteBuffer.wrap(config));
+            check(!Bridge.aaFrame(ByteBuffer.wrap(delta),22),"Decoded delta after new config");
+        }
+        int loss=configChange ? 23 : 22;
+        check(!Bridge.aaFrame(ByteBuffer.wrap(configChange ? idr : delta),loss),"Overflow overwrote a pending picture");
+        gl.runAll(); gl.runDelayed();
+        check(DecoderFixture.focus.equals(Arrays.asList(loss,-loss)),"Lost reference did not cycle auxiliary focus once");
+        check(!Bridge.aaFrame(ByteBuffer.wrap(delta),13),"Broken reference chain decoded after an overrun");
+        DecoderFixture.results.add(1);
+        check(Bridge.aaFrame(ByteBuffer.wrap(idr),14),"Replacement keyframe refused");
+        gl.runAll();
+        check(Arrays.equals(expected,DecoderFixture.packets.get(13)) && DecoderFixture.credits.get(13)==14,
+            "AA did not resume on the next IDR with owned config");
+        owner.expect("73:true","73:false","73:true");
+        check(Bridge.aaFrame(ByteBuffer.wrap(delta),15),"Final frame refused");
+        Bridge.aaStopped();
+        owner.expect("73:true","73:false","73:true","73:false");
+        check(!Bridge.aaFrame(ByteBuffer.wrap(idr),16),"Frame accepted after stop");
+        gl.runAll();
+        check(DecoderFixture.live.isEmpty() && DecoderFixture.packets.size()==14,"AA decoded a stale callback");
+        owner.expect("73:true","73:false","73:true","73:false");
+        for (int[] mode : new int[][]{{7,-224,0,1280,720},{15,0,0,1280,720},{11,0,-30,1300,780}}) {
+            Bridge.aaOptions(mode[0]);
+            Bridge.aaStarted();
+            Bridge.aaConfig(ByteBuffer.wrap(config));
+            DecoderFixture.results.add(1);
+            check(Bridge.aaFrame(ByteBuffer.wrap(idr),30),"New profile rejected first picture");
+            gl.runAll();
+            check(DecoderFixture.width==((mode[0]&4)!=0 ? 1280 : 800) &&
+                Arrays.equals(GLES20.viewport,Arrays.copyOfRange(mode,1,5)),
+                "Incorrect Home framing for "+mode[0]+": "+Arrays.toString(GLES20.viewport));
+            Bridge.aaStopped();
+            gl.runAll();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        if ("aa".equals(args[0])) { androidAuto(false); return; }
+        if ("aa-new-config".equals(args[0])) { androidAuto(true); return; }
+        if ("aa-memory".equals(args[0])) {
+            DecoderFixture.rejectSpare=true;
+            Bridge.bootAa(new Context());
+            Video video=(Video)get(Bridge.class,null,"video");
+            ((Handler)get(Video.class,video,"gl")).runAll();
+            check(!Bridge.bootAa(new Context()) && get(Video.class,video,"firstAa")==null &&
+                DecoderFixture.live.isEmpty(),"Partial AA allocation retained memory or advertised readiness");
+            return;
+        }
         DecoderStartupTest test=new DecoderStartupTest();
         switch (args[0]) {
             case "missing": test.unavailable(false); break;

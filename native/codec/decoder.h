@@ -2,6 +2,12 @@
 #define HOMEROUTES_DECODER_H
 #include <stdint.h>
 #ifdef __cplusplus
+static inline bool hr_decoder_dimensions_supported(int width, int height, bool auxiliary) {
+    if (auxiliary && width == 1280 && height == 720) return true;
+    return width > 0 && width <= 832 && height > 0 && height <= 720
+            && !(width & 1) && !(height & 1);
+}
+
 extern "C" {
 #endif
 #define HR_EXPORT __attribute__((visibility("default")))
@@ -15,8 +21,9 @@ typedef struct {
     enum HrColorMode color;
 } HrPicture;
 /* All calls on one instance must be serialized. Picture storage lasts until next call. */
-/* Expected even I420 output dimensions, bounded to the advertised 832x720 screen. */
+/* Even I420 dimensions up to 832x720; only the auxiliary stream also accepts 1280x720. */
 HR_EXPORT HrDecoder *hr_decoder_create(int width, int height);
+HrDecoder *hr_decoder_create_aux(int width, int height);
 /* One complete Annex-B access unit, including SPS/PPS before the first IDR.
  * Returns 1 for a picture, 0 for buffering/parameter sets, negative on error.
  * NULL/0 drains delayed pictures at end of stream only. */

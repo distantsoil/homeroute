@@ -339,45 +339,47 @@ unlock:
     pthread_mutex_unlock(&control);
     if (retired) CFRelease(retired);
     if (!accepted) CFRelease(session);
-    else LOG("Secondary map stream negotiated (832x720, maximum 15 fps)");
+    else LOG("Secondary map stream negotiated");
     return accepted;
 }
 
-static int content_word(const char *value,const char *word) {
-    while(*word && *value==*word) { value++; word++; }
-    return !*value && !*word;
+static const char *after_prefix(const char *text,const char *prefix) {
+    while(*prefix && *text==*prefix) { text++; prefix++; }
+    return *prefix ? 0 : text;
 }
 
-/* NEMESIS keeps the selected word in the package's settings file, as key=value lines. */
-static int map_content(void) {
+static int setting_word(const char *value,const char *word) {
+    const char *p=after_prefix(value,word);
+    if(!p) return 0;
+    while(*p==' ' || *p=='\t' || *p=='\r' || *p=='\n') p++;
+    return !*p;
+}
+
+struct display_settings { int content, reduced; };
+
+/* First entry wins for each NEMESIS key, even if its value falls back to the default. */
+static struct display_settings read_display_settings(void) {
+    struct display_settings settings={0};
     FILE *file=fopen("/data/nemesis/settings/homeroute","r");
-    if(!file) return 0;
+    if(!file) return settings;
     char line[128];
-    int selected=0, found=0;
-    while(!found && fgets(line,sizeof line,file)) {
-        static const char key[]="map-content=";
-        size_t i=0;
-        while(key[i] && line[i]==key[i]) i++;
-        if(key[i]) continue;
-        found=1;
-        const char *p=line+i;
-        char value[8];
-        size_t n=0;
-        while(*p && *p!=' ' && *p!='\t' && *p!='\r' && *p!='\n' && n+1<sizeof value) value[n++]=*p++;
-        value[n]=0;
-        while(*p==' ' || *p=='\t' || *p=='\r' || *p=='\n') p++;
-        if(p!=line+i && !*p) {
-            if(content_word(value,"card")) selected=1;
-            else if(content_word(value,"both")) selected=2;
+    int have_content=0, have_resolution=0;
+    while((!have_content || !have_resolution) && fgets(line,sizeof line,file)) {
+        const char *p;
+        if(!have_content && (p=after_prefix(line,"map-content="))) {
+            have_content=1;
+            if(setting_word(p,"card")) settings.content=1;
+            else if(setting_word(p,"both")) settings.content=2;
+        } else if(!have_resolution && (p=after_prefix(line,"cp-resolution="))) {
+            have_resolution=1;
+            settings.reduced=setting_word(p,"540p");
         }
     }
     fclose(file);
-    return selected;
+    return settings;
 }
 
 static void info(CF value) {
-    int content=map_content();
-    LOG("HomeRoute map content %d",content);
     if (!is_dict(value)) return;
     CF old=CFDictionaryGetValue(value,&kDisplays);
     if(!is_array(old)) return;
@@ -388,15 +390,18 @@ static void info(CF value) {
     CF list=array(), display=dict();
     if(!list || !display) { if(list)CFRelease(list); if(display)CFRelease(display); return; }
     for(long i=0;i<CFArrayGetCount(old);i++) CFArrayAppendValue(list,CFArrayGetValueAtIndex(old,i));
+    struct display_settings settings=read_display_settings();
+    int width=settings.reduced ? 624 : 832, height=settings.reduced ? 540 : 720;
     CFDictionarySetValue(display,&kUUID,&kID);
-    CF initial=content==1 ? (CF)&kInstructionURL : content==2 ? (CF)&kClusterURL : (CF)&kMapURL;
+    CF initial=settings.content==1 ? (CF)&kInstructionURL : settings.content==2 ? (CF)&kClusterURL : (CF)&kMapURL;
     CFDictionarySetValue(display,&kInitialURL,initial);
-    CFDictionarySetInt64(display,&kType,111); CFDictionarySetInt64(display,&kWidth,832);
-    CFDictionarySetInt64(display,&kHeight,720); CFDictionarySetInt64(display,&kFPS,15);
+    CFDictionarySetInt64(display,&kType,111); CFDictionarySetInt64(display,&kWidth,width);
+    CFDictionarySetInt64(display,&kHeight,height); CFDictionarySetInt64(display,&kFPS,15);
     CFDictionarySetInt64(display,&kPhysicalW,105); CFDictionarySetInt64(display,&kPhysicalH,92);
     CFDictionarySetInt64(display,&kFeatures,0); CFDictionarySetInt64(display,&kInput,0);
     CFArrayAppendValue(list,display); CFDictionarySetValue(value,&kDisplays,list);
-    CFRelease(display); CFRelease(list); LOG("Independent map display advertised");
+    CFRelease(display); CFRelease(list);
+    LOG("Independent map display advertised (%dx%d, content %d)",width,height,settings.content);
 }
 
 static void setup_features(CF request,CF reply) {

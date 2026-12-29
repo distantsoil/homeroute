@@ -18,6 +18,8 @@ public class View {
     public void setTag(Object value) { tag=value; }
     public ViewParent getParent() { return parent; }
     public boolean isShown() { return parent != null; }
+    public boolean windowFocused=true;
+    public boolean hasWindowFocus() { return windowFocused; }
     public ViewGroup.LayoutParams getLayoutParams() { return params; }
     public void setLayoutParams(ViewGroup.LayoutParams value) { params=value; }
     public void setAlpha(float value) { alpha=value; }

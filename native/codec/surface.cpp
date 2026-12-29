@@ -42,21 +42,21 @@ static void calibration_rgba(ANativeWindow_Buffer &buffer, int width, int height
     }
 }
 
-extern "C" JNIEXPORT jlong JNICALL
-Java_ev_homeroutes_Video_decoderCreate(JNIEnv *env, jclass, jobject surface, jint width, jint height) {
-    if (width <= 0 || width > 832 || height <= 0 || height > 720
-            || (width & 1) || (height & 1)) return 0;
+static jlong createSurfaceDecoder(JNIEnv *env, jobject surface, jint width, jint height, bool auxiliary) {
+    if (!hr_decoder_dimensions_supported(width, height, auxiliary)) return 0;
     SurfaceDecoder *state = static_cast<SurfaceDecoder *>(calloc(1, sizeof(SurfaceDecoder)));
     if (!state) {
         if (surface) {
             HrCodecStats stats = {};
+            stats.auxiliary = auxiliary;
             hr_codec_event(&stats, HR_CODEC_CREATE, -1, NULL);
         }
         return 0;
     }
     state->expectedWidth = width;
     state->expectedHeight = height;
-    state->decoder = hr_decoder_create(width, height);
+    state->stats.auxiliary = auxiliary;
+    state->decoder = auxiliary ? hr_decoder_create_aux(width, height) : hr_decoder_create(width, height);
     if (surface) state->window = ANativeWindow_fromSurface(env, surface);
     if (!state->decoder || (surface && !state->window)) {
         if (surface) hr_codec_event(&state->stats, HR_CODEC_CREATE, -1, NULL);
@@ -66,10 +66,20 @@ Java_ev_homeroutes_Video_decoderCreate(JNIEnv *env, jclass, jobject surface, jin
         return 0;
     }
     if (surface) {
-        __system_property_set("sys.ehr.colors", "");
-        __system_property_set("sys.ehr.order", "");
+        __system_property_set(auxiliary ? "sys.ehr.aa.colors" : "sys.ehr.colors", "");
+        __system_property_set(auxiliary ? "sys.ehr.aa.order" : "sys.ehr.order", "");
     }
     return reinterpret_cast<intptr_t>(state);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_ev_homeroutes_Video_decoderCreate(JNIEnv *env, jclass, jobject surface, jint width, jint height) {
+    return createSurfaceDecoder(env, surface, width, height, false);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_ev_homeroutes_Video_decoderCreateAa(JNIEnv *env, jclass, jobject surface, jint width, jint height) {
+    return createSurfaceDecoder(env, surface, width, height, true);
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -110,7 +120,7 @@ Java_ev_homeroutes_Video_decoderDecode(JNIEnv *env, jclass, jlong handle, jobjec
             hr_codec_event(&state->stats, HR_CODEC_POSTED, 0, NULL);
         return failure(state, HR_CODEC_BOUNDS, -1);
     }
-    if (!state->calibration) {
+    if (!state->stats.auxiliary && !state->calibration) {
         char arm[PROP_VALUE_MAX];
         if (__system_property_get("sys.ehr.pattern", arm) == 1 && arm[0] == '1'
                 && __system_property_set("sys.ehr.pattern", "") == 0) state->calibration = 1;

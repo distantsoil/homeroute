@@ -14,18 +14,19 @@ import android.view.View;
 import android.view.ViewGroup.MarginLayoutParams;
 import android.widget.FrameLayout;
 
-/** A sibling of the stock map, below the stock fade and vehicle artwork. */
+/** Per-source texture siblings of the stock map, below the stock fade and vehicle artwork. */
 public final class HomeSurface implements View.OnAttachStateChangeListener,
         TextureView.SurfaceTextureListener, Runnable {
-    static final String SERVICE = "homeroutes";
+    static final String SERVICE = "homeroutes", AA_SERVICE = "homeroutes.aa";
     static final String TOKEN = "homeroutes.Surface";
     static final int VISIBILITY = 1, REPLACE = 2;
     private final TextureView original;
-    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final HomeSurface carPlay, androidAuto;
+    private final Handler ui;
     private TextureView overlay;
     private IBinder receiver;
     private IBinder.DeathRecipient receiverDeath;
-    private boolean attached, replacementPending;
+    private boolean attached, replacementPending, ready;
     private int generation;
     private String status;
 
@@ -47,7 +48,7 @@ public final class HomeSurface implements View.OnAttachStateChangeListener,
                         return;
                     }
                     if (visible) replacementPending = false;
-                    overlay.setAlpha(visible ? 1f : 0f);
+                    setReady(visible);
                     status(visible ? "visible" : "hidden");
                 }
             }});
@@ -55,49 +56,81 @@ public final class HomeSurface implements View.OnAttachStateChangeListener,
         }
     };
 
-    private HomeSurface(TextureView view) {
+    private HomeSurface(TextureView view, HomeSurface primary) {
         original = view;
-        view.addOnAttachStateChangeListener(this);
+        carPlay = primary == null ? this : primary;
+        ui = isCarPlay() ? new Handler(Looper.getMainLooper()) : primary.ui;
+        androidAuto = isCarPlay() ? new HomeSurface(view, this) : this;
     }
 
-    public static void install(TextureView view) { new HomeSurface(view); }
+    private boolean isCarPlay() { return carPlay == this; }
 
-    public static boolean openMaps(View stock) {
+    public static void install(TextureView view) {
+        view.addOnAttachStateChangeListener(new HomeSurface(view, null));
+    }
+
+    public static boolean openMaps(View stock, boolean carPlayConnected, boolean androidAutoConnected) {
+        if (!carPlayConnected && !androidAutoConnected) return false;
         if (stock == null || !(stock.getParent() instanceof FrameLayout)) return false;
         FrameLayout parent = (FrameLayout) stock.getParent();
         int index = parent.indexOfChild(stock);
         if (index < 0) return false;
-        View sibling = parent.getChildAt(index + 1);
-        if (sibling == null) return false;
-        Object tag = sibling.getTag();
-        if (!(tag instanceof HomeSurface)) return false;
-        HomeSurface owner = (HomeSurface) tag;
-        if (owner.original != stock || owner.overlay != sibling
-                || !sibling.isShown() || !(sibling.getAlpha() > 0f)) return false;
-        IBinder receiver = owner.receiver;
-        if (receiver == null || !receiver.isBinderAlive()) return false;
+        for (int i=index+1; ; i++) {
+            View sibling = parent.getChildAt(i);
+            Object tag = sibling == null ? null : sibling.getTag();
+            if (!(tag instanceof HomeSurface)) return false;
+            HomeSurface owner = (HomeSurface) tag;
+            if (owner.original != stock) return false;
+            if (owner.overlay != sibling || !owner.canShow() || !sibling.isShown() || !(sibling.getAlpha() > 0f)) continue;
 
-        // The OEM shortcut keeps DiPO's camera, emergency and screen checks in charge.
-        Intent intent = new Intent("com.hkmc.intent.action.DIPO_CUSTOM_SHORTCUT")
-                .setPackage("com.daudio.app.dipo")
-                .putExtra("CarPlayMode", 1);
-        try {
-            stock.getContext().sendBroadcast(intent);
-            return true;
-        } catch (SecurityException denied) {
-            return false;
+            boolean dipo = owner.isCarPlay();
+            if (dipo ? !carPlayConnected : !androidAutoConnected || !stock.hasWindowFocus()) return false;
+
+            // Both OEM receivers use CarPlayMode=1 for navigation and retain their display guards.
+            Intent intent = new Intent(dipo ? "com.hkmc.intent.action.DIPO_CUSTOM_SHORTCUT"
+                                            : "com.hkmc.intent.action.GPM_CUSTOM_SHORTCUT")
+                    .setPackage(dipo ? "com.daudio.app.dipo" : "com.google.android.projection.sink")
+                    .putExtra("CarPlayMode", 1);
+            try {
+                stock.getContext().sendBroadcast(intent);
+                return true;
+            } catch (SecurityException denied) {
+                return false;
+            }
         }
     }
 
     @Override public void onViewAttachedToWindow(View view) {
-        attached = true;
+        attached = androidAuto.attached = true;
         ui.post(this);
+        ui.post(androidAuto);
     }
 
     @Override public void onViewDetachedFromWindow(View view) {
-        attached = false;
+        attached = androidAuto.attached = false;
         ui.removeCallbacks(this);
+        ui.removeCallbacks(androidAuto);
         removeOverlay();
+        androidAuto.removeOverlay();
+    }
+
+    private boolean canShow() {
+        return ready && attached && overlay != null && receiver != null && receiver.isBinderAlive();
+    }
+
+    private void setReady(boolean visible) {
+        ready=visible;
+        if (carPlay.canShow()) {
+            androidAuto.show(false);
+            carPlay.show(true);
+        } else {
+            carPlay.show(false);
+            androidAuto.show(androidAuto.canShow());
+        }
+    }
+
+    private void show(boolean visible) {
+        if (overlay != null) overlay.setAlpha(visible ? 1f : 0f);
     }
 
     private void removeOverlay() {
@@ -116,7 +149,7 @@ public final class HomeSurface implements View.OnAttachStateChangeListener,
     @Override public void run() {
         if (!attached) return;
         ui.removeCallbacks(this);
-        if (overlay == null && original.getParent() instanceof FrameLayout
+        if (overlay == null && (isCarPlay() || receiver != null) && original.getParent() instanceof FrameLayout
                 && original.getLayoutParams() instanceof FrameLayout.LayoutParams) {
             FrameLayout parent = (FrameLayout) original.getParent();
             FrameLayout.LayoutParams stock = (FrameLayout.LayoutParams) original.getLayoutParams();
@@ -130,12 +163,15 @@ public final class HomeSurface implements View.OnAttachStateChangeListener,
             overlay.setFocusable(false);
             overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             overlay.setSurfaceTextureListener(this);
-            parent.addView(overlay, parent.indexOfChild(original) + 1, params);
+            int index = parent.indexOfChild(original) + 1;
+            if (!isCarPlay() && carPlay.overlay != null && parent.getChildAt(index) == carPlay.overlay) index++;
+            parent.addView(overlay, index, params);
         }
         if (receiver == null) {
             try {
                 final IBinder found = (IBinder) Class.forName("android.os.ServiceManager")
-                        .getMethod("getService", String.class).invoke(null, SERVICE);
+                        .getMethod(isCarPlay() ? "getService" : "checkService", String.class)
+                        .invoke(null, isCarPlay() ? SERVICE : AA_SERVICE);
                 if (found != null) {
                     IBinder.DeathRecipient death = new IBinder.DeathRecipient() {
                         public void binderDied() {
@@ -147,7 +183,8 @@ public final class HomeSurface implements View.OnAttachStateChangeListener,
                     found.linkToDeath(death, 0);
                     receiverDeath = death;
                     receiver = found;
-                    if (overlay != null && overlay.isAvailable())
+                    if (!isCarPlay() && overlay == null) ui.post(this);
+                    else if (overlay != null && overlay.isAvailable())
                         sendSurface(overlay.getSurfaceTexture(), overlay.getWidth(), overlay.getHeight());
                 }
             } catch (ReflectiveOperationException e) {
@@ -164,7 +201,7 @@ public final class HomeSurface implements View.OnAttachStateChangeListener,
 
     private void sendSurface(SurfaceTexture texture, int width, int height) {
         if (receiver == null || !current(texture) || !validSize(width,height)) return;
-        overlay.setAlpha(0f);
+        setReady(false);
         Parcel data = Parcel.obtain();
         Surface surface = new Surface(texture);
         try {
@@ -184,7 +221,7 @@ public final class HomeSurface implements View.OnAttachStateChangeListener,
         status=value;
         try {
             Class.forName("android.os.SystemProperties").getMethod("set",String.class,String.class)
-                    .invoke(null,"sys.ehr.home",value);
+                    .invoke(null,isCarPlay() ? "sys.ehr.home" : "sys.ehr.aa.home",value);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             android.util.Log.e("HomeRoutes","Home status unavailable",e);
         }
@@ -193,8 +230,8 @@ public final class HomeSurface implements View.OnAttachStateChangeListener,
     private void disconnect() {
         ++generation;
         replacementPending = false;
-        if (overlay != null) overlay.setAlpha(0f);
-        status("disconnected");
+        setReady(false);
+        if (isCarPlay() || overlay != null) status("disconnected");
         if (receiver != null) {
             Parcel data = Parcel.obtain();
             try {

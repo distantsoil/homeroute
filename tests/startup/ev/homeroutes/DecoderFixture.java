@@ -18,6 +18,9 @@ public final class DecoderFixture {
     public static ByteBuffer buffer;
     public static final Set<Long> live = new HashSet<Long>();
     public static final List<byte[]> packets = new ArrayList<byte[]>();
+    public static final List<Integer> credits = new ArrayList<Integer>();
+    public static final List<Integer> focus = new ArrayList<Integer>();
+    public static boolean rejectSpare;
     public static final ArrayDeque<Integer> results = new ArrayDeque<Integer>();
 
     @SuppressWarnings("removal")
@@ -28,9 +31,8 @@ public final class DecoderFixture {
     }
     public static boolean initialize() { initializations++; return true; }
     public static long create(Surface target, int w, int h) {
-        if (w < 1 || h < 1 || w > 832 || h > 720 || (w & 1) != 0 || (h & 1) != 0)
+        if (w < 1 || h < 1 || (w > 832 && !(w==1280 && h==720)) || h > 720 || (w & 1) != 0 || (h & 1) != 0)
             throw new AssertionError("Invalid decoder allocation dimensions");
-        if (target == null && (w != 832 || h != 720)) throw new AssertionError("Probe did not test advertised map size");
         width=w; height=h;
         creates++;
         if (missingSymbol) throw new UnsatisfiedLinkError("Synthetic absent decoder symbol");

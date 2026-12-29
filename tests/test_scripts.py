@@ -28,6 +28,8 @@ sys.ehr.codec) echo "$CODEC";;
 sys.ehr.render) echo "$RENDER";;
 sys.ehr.home) echo "$HOME_STAGE";;
 sys.ehr.java) echo "$JAVA_STAGE";;
+sys.ehr.aa.usb) echo "$AA_USB";;
+sys.ehr.aa.stage) echo "$AA_STAGE";;
 init.svc.iptrules) echo stopped;;
 sys.boot_completed) echo "$BOOT";;
 esac
@@ -95,7 +97,7 @@ p.write_text(json.dumps(state)); sys.exit(code)
             text=True,capture_output=True,env=environment,cwd=self.path,timeout=10)
 
     def test_supported_firmware_and_refusals(self):
-        for product in ('CVEV.USA.S5W_M.V015.012.260507','ECOKMC.USA.S5W_M.V015.012.260507',
+        for product in ('CVEV.USA.S5W_M.V015.012.260507','CEEV.CAN.S5W_M.V015.011.260206',
                         'OTHER.EUR.S5W_M.V099.001.260903',''):
             with self.subTest(product=product):
                 result=self.run_script('package/scripts/pre.sh',PRODUCT=product)
@@ -145,7 +147,10 @@ p.write_text(json.dumps(state)); sys.exit(code)
         properties.write_text(json.dumps({'sys.ehr.status':'receiving','sys.ehr.java':'Renderer construction failed',
             'sys.ehr.codec':'post 0 1/1/1','sys.ehr.colors':'fmt=5 full=0 pri=1 trc=1 mat=1',
             'sys.ehr.order':'au=64','sys.ehr.capture':'1','sys.ehr.cap':'ready bytes=30 records=2',
-            'sys.ehr.pattern':'1','sys.ehr.render':'swap-ok','sys.ehr.home':'visible','other':'keep'}))
+            'sys.ehr.pattern':'1','sys.ehr.render':'swap-ok','sys.ehr.home':'visible','sys.ehr.aa_test':'1',
+            'sys.ehr.aa.usb':'device-allowed','sys.ehr.aa.stage':'selected',
+            'sys.ehr.aa.codec':'posted','sys.ehr.aa.colors':'fmt=5','sys.ehr.aa.order':'au=1',
+            'sys.ehr.aa.java':'','sys.ehr.aa.render':'swap-ok','sys.ehr.aa.home':'visible','other':'keep'}))
         model=self.path/'properties.py'
         model.write_text('''import json,os,sys
 from pathlib import Path
@@ -163,18 +168,31 @@ p.write_text(json.dumps(values))
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads(properties.read_text()),{'sys.ehr.status':'','sys.ehr.java':'',
             'sys.ehr.codec':'','sys.ehr.colors':'','sys.ehr.order':'','sys.ehr.capture':'','sys.ehr.cap':'','sys.ehr.pattern':'',
-            'sys.ehr.render':'','sys.ehr.home':'','other':'keep'})
+            'sys.ehr.render':'','sys.ehr.home':'','sys.ehr.aa_test':'',
+            'sys.ehr.aa.usb':'','sys.ehr.aa.stage':'',
+            'sys.ehr.aa.codec':'','sys.ehr.aa.colors':'','sys.ehr.aa.order':'',
+            'sys.ehr.aa.java':'','sys.ehr.aa.render':'','sys.ehr.aa.home':'','other':'keep'})
 
-    def test_package_declares_map_content_setting(self):
+    def test_package_declares_separate_carplay_and_android_auto_settings(self):
         config=configparser.ConfigParser(interpolation=None)
         config.read(ROOT/'package/NEMESIS.data',encoding='utf-8')
-        setting=config['setting.0']
-        self.assertEqual(setting['key'],'map-content')
-        self.assertEqual(setting['type'],'choice')
-        self.assertEqual(setting['title'],'Map content')
-        self.assertEqual(setting['choices'],'map:Map|card:Turn card|both:Map + turn card')
-        self.assertEqual(setting['default'],'map')
-        self.assertEqual(setting['applies'],'connect')
+        choices={
+            'map-content': ['map','card','both'],
+            'cp-resolution': ['native','540p'],
+            'aa-view': ['cluster','map','card','off'],
+            'aa-resolution': ['native','480p'],
+            'aa-guidance': ['clean','standard'],
+        }
+        for index,(key,values) in enumerate(choices.items()):
+            setting=config[f'setting.{index}']
+            self.assertEqual(setting['key'],key)
+            self.assertEqual(setting['type'],'choice')
+            self.assertIn('Android Auto' if key.startswith('aa-') else 'CarPlay',setting['title'])
+            self.assertEqual([item.partition(':')[0] for item in setting['choices'].split('|')],values)
+            self.assertEqual(setting['default'],values[0])
+            self.assertEqual(setting['applies'],'connect')
+        self.assertEqual(config['nemesis']['models'],'any')
+        self.assertEqual(config['nemesis']['os'],'any')
         self.assertFalse(config.has_option('nemesis','postinstall'))
 
     def test_status_does_not_claim_visible_map_from_received_bytes(self):
@@ -186,6 +204,12 @@ p.write_text(json.dumps(values))
         self.assertIn('codec=post 0 2/1/1',result.stdout)
         self.assertIn('render=swap-ok',result.stdout)
         self.assertIn('home=visible',result.stdout)
+
+    def test_status_distinguishes_android_auto_admission_from_video(self):
+        result=self.run_script('package/bin/status.sh',AA_USB='device-blocked',AA_STAGE='not-started')
+        self.assertIn('device-blocked',result.stdout)
+        self.assertIn('not-started',result.stdout)
+        self.assertNotIn('device-blocked',self.run_script('package/bin/status.sh').stdout)
 
     def test_status_failure_overrides_loaded_and_receiving_states(self):
         for state in ('loaded','receiving',''):

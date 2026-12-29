@@ -43,8 +43,16 @@ class JavaStartupTests(unittest.TestCase):
         fixtures += sorted(startup.rglob('*.java'))
         replacements = {
             'Video': {
+                'spareAa=new AaPacket();':
+                    'if (DecoderFixture.rejectSpare) throw new OutOfMemoryError(); spareAa=new AaPacket();',
+                'private static native boolean aaFocus(int ticket, boolean resume);':
+                    'private static boolean aaFocus(int ticket, boolean resume) { DecoderFixture.focus.add(resume ? -ticket : ticket); return true; }',
+                'private static native void aaConsumed(int ticket);':
+                    'private static void aaConsumed(int ticket) { DecoderFixture.credits.add(ticket); }',
                 'private static native long decoderCreate(Surface surface, int width, int height);':
                     'private static long decoderCreate(Surface surface, int width, int height) { return DecoderFixture.create(surface,width,height); }',
+                'private static native long decoderCreateAa(Surface surface, int width, int height);':
+                    'private static long decoderCreateAa(Surface surface, int width, int height) { return DecoderFixture.create(surface,width,height); }',
                 'private static native int decoderDecode(long handle, ByteBuffer data, int size);':
                     'private static int decoderDecode(long handle, ByteBuffer data, int size) { return DecoderFixture.decode(handle,data,size); }',
                 'private static native void decoderEndCalibration(long handle);':
@@ -108,9 +116,24 @@ class JavaStartupTests(unittest.TestCase):
     def test_missing_surface_service_retries_once_then_stays_disabled(self):
         self.run_case('boot-unavailable')
 
+    def test_wired_and_wireless_use_saved_view_and_factory_protocol(self):
+        self.run_case('aa-profiles')
+
+    def test_android_auto_admission_disabled_transports_and_unknown_mode(self):
+        self.run_case('aa-admission')
+
+    def test_android_auto_source_can_select_auxiliary_mode_zero(self):
+        self.run_case('aa-video-config')
+
     def decoder_case(self, case):
         subprocess.run([self.java, '-ea', '-classpath', self.classpath,
                         'ev.homeroutes.DecoderStartupTest', case], check=True, timeout=10)
+
+    def test_android_auto_lost_keyframe_after_config(self):
+        self.decoder_case('aa-new-config')
+
+    def test_android_auto_partial_buffer_allocation(self):
+        self.decoder_case('aa-memory')
 
     def test_allocation_failure_blocks_readiness_and_frame_retries(self):
         self.decoder_case('missing')
@@ -135,6 +158,9 @@ class JavaStartupTests(unittest.TestCase):
 
     def test_annex_b_ownership_reuse_and_synchronous_consumption(self):
         self.decoder_case('frames')
+
+    def test_android_auto_annex_b_bounds_and_disconnect(self):
+        self.decoder_case('aa')
 
     def test_capture_is_private_opt_in_bounded_and_does_not_overwrite(self):
         self.decoder_case('capture')

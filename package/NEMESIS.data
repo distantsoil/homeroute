@@ -3,11 +3,11 @@ version=1.3
 id=homeroute
 name=HomeRoute
 type=application
-package-version=1.0.6
+package-version=1.2.0
 favicon=icon.png
-short-desc="CarPlay navigation on your factory Home screen."
-detailed-desc="Show Apple Maps or Google Maps on Gen5W Home. Earlier releases tested on a US Kia EV6 with May 2026 firmware. Other builds are unconfirmed. LivePatch checks the CarPlay receiver. By distantsoil. Support: https://ko-fi.com/distantsoil"
-changelog="Fix 1.0.5 rejecting supported CarPlay receivers during install."
+short-desc="CarPlay and Android Auto maps on the factory Home screen."
+detailed-desc="Show a second map on Gen5W Home with wired or wireless CarPlay and Android Auto. Tap the map to open projection. Requires compatible receiver software. By distantsoil. Support: https://ko-fi.com/distantsoil"
+changelog="Add wired and wireless Android Auto and CarPlay resolution."
 os=any
 models=any
 depends=usb-handler@>=1.18.0,projection.carplay-aa@>=1.0.27,!projection.carplay-ultra,!homeroutes,!ev.homeroutes
@@ -18,10 +18,46 @@ postuninstall=scripts/postun.sh
 [setting.0]
 key=map-content
 type=choice
-title=Map content
+title=CarPlay Display Mode
 summary=What the phone draws on the Home screen.
 choices=map:Map|card:Turn card|both:Map + turn card
 default=map
+applies=connect
+
+[setting.1]
+key=cp-resolution
+type=choice
+title=CarPlay Resolution
+summary=Choose the Home picture size. The main CarPlay display stays unchanged.
+choices=native:Native (832x720)|540p:Reduced (624x540)
+default=native
+applies=connect
+
+[setting.2]
+key=aa-view
+type=choice
+title=Android Auto view
+summary=Choose the wired and wireless Home view. Off keeps Android Auto on the main screen only.
+choices=cluster:Cluster|map:Map|card:Turn card|off:Off
+default=cluster
+applies=connect
+
+[setting.3]
+key=aa-resolution
+type=choice
+title=Android Auto resolution
+summary=Use the native Home size or try 480p for compatibility.
+choices=native:Native Home|480p:480p
+default=native
+applies=connect
+
+[setting.4]
+key=aa-guidance
+type=choice
+title=Android Auto guidance
+summary=Clean crops the right-hand card from Cluster view. Standard keeps the full picture.
+choices=clean:Clean|standard:Standard
+default=clean
 applies=connect
 
 [app.0]
@@ -56,6 +92,14 @@ engine=exec
 tool=bin/patch
 args=utils
 stop=com.daudio.app.dipo
+
+[patch.5]
+target=/system/app/HKMC_GPM.odex
+optional=1
+engine=dex
+app=HKMC_GPM
+pack=files/porter
+stop=com.google.android.projection.sink
 
 [service.0]
 name=fw

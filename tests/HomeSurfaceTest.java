@@ -36,17 +36,26 @@ public final class HomeSurfaceTest {
         };
     }
     private static void fallsBack(TextureView stock, BroadcastContext context, String state) {
+        fallsBack(stock, context, true, true, state);
+    }
+    private static void fallsBack(TextureView stock, BroadcastContext context, boolean carPlay, boolean aa, String state) {
         int attempts=context.attempts;
-        check(!HomeSurface.openMaps(stock),state+" suppressed the stock tap");
+        check(!HomeSurface.openMaps(stock,carPlay,aa),state+" suppressed the stock tap");
         check(context.attempts == attempts,state+" attempted a broadcast");
     }
     private static void opensMaps(TextureView stock, BroadcastContext context) {
+        opensMaps(stock, context, true, false, "com.hkmc.intent.action.DIPO_CUSTOM_SHORTCUT", "com.daudio.app.dipo");
+    }
+    private static void opensAaMaps(TextureView stock, BroadcastContext context) {
+        opensMaps(stock, context, false, true, "com.hkmc.intent.action.GPM_CUSTOM_SHORTCUT", "com.google.android.projection.sink");
+    }
+    private static void opensMaps(TextureView stock, BroadcastContext context, boolean carPlay, boolean aa,
+                                  String action, String target) {
         int attempts=context.attempts, sends=context.sends;
-        check(HomeSurface.openMaps(stock),"Visible HomeRoute map did not suppress the stock tap");
+        check(HomeSurface.openMaps(stock,carPlay,aa),"Visible HomeRoute map did not suppress the stock tap");
         check(context.attempts == attempts+1 && context.sends == sends+1,"Tap did not send exactly one broadcast");
-        check("com.hkmc.intent.action.DIPO_CUSTOM_SHORTCUT".equals(context.last.getAction())
-            && "com.daudio.app.dipo".equals(context.last.getPackage())
-            && context.last.getIntExtra("CarPlayMode",-1) == 1,"Tap did not send the OEM DiPO Maps shortcut");
+        check(action.equals(context.last.getAction()) && target.equals(context.last.getPackage())
+            && context.last.getIntExtra("CarPlayMode",-1) == 1,"Tap did not send the visible source's OEM map shortcut");
     }
     private static final class Receiver extends Binder {
         IBinder owner;
@@ -125,6 +134,55 @@ public final class HomeSurfaceTest {
             "Recovery remained blocked after "+event);
         stock.attachment.onViewDetachedFromWindow(stock); ui.runAll();
     }
+    private static void competingSources() throws Exception {
+        Handler ui=new Handler(Looper.getMainLooper());
+        Receiver cp=new Receiver(), aa=new Receiver();
+        ServiceManager.service=cp; ServiceManager.aaService=aa;
+        BroadcastContext context=new BroadcastContext();
+        FrameLayout parent=new FrameLayout();
+        TextureView stock=stockView(context), fade=new TextureView(context);
+        FrameLayout.LayoutParams slot=new FrameLayout.LayoutParams(new ViewGroup.MarginLayoutParams());
+        parent.addView(stock,0,slot); parent.addView(fade,1,slot);
+        HomeSurface.install(stock);
+        stock.attachment.onViewAttachedToWindow(stock); ui.runAll();
+        check(parent.children.size() == 4 && parent.children.get(3) == fade,"Overlays disturbed the OEM fade order");
+        TextureView cpView=(TextureView)parent.children.get(1), aaView=(TextureView)parent.children.get(2);
+        cpView.surface=new SurfaceTexture(1); aaView.surface=new SurfaceTexture(2);
+        cpView.listener.onSurfaceTextureAvailable(cpView.surface,800,480);
+        check(cp.sends == 1 && aa.sends == 0,"CarPlay texture was offered to the AA renderer");
+        aaView.listener.onSurfaceTextureAvailable(aaView.surface,800,480);
+        check(cp.sends == 1 && aa.sends == 1,"AA texture was offered to the CarPlay renderer");
+        aa.visibility(aa.serial,true); ui.runAll();
+        check(cpView.getAlpha() == 0 && aaView.getAlpha() == 1,"AA did not fill the idle stock slot");
+        opensAaMaps(stock,context);
+        fallsBack(stock,context,false,false,"AA deactivated before its overlay cleared");
+        fallsBack(stock,context,true,false,"CarPlay connected over stale AA output");
+        stock.windowFocused=false;
+        fallsBack(stock,context,false,true,"AA tap queued before Home lost focus");
+        stock.windowFocused=true;
+        aa.visibility(aa.serial,false); ui.runAll();
+        fallsBack(stock,context,false,true,"Active AA with hidden output");
+        aa.visibility(aa.serial,true); ui.runAll();
+        cp.visibility(cp.serial,true); ui.runAll();
+        check(cpView.getAlpha() == 1 && aaView.getAlpha() == 0,"CarPlay did not take priority over AA");
+        opensMaps(stock,context,true,true,"com.hkmc.intent.action.DIPO_CUSTOM_SHORTCUT","com.daudio.app.dipo");
+        fallsBack(stock,context,false,true,"AA connected under stale CarPlay output");
+        cp.visibility(cp.serial,false); ui.runAll();
+        check(cpView.getAlpha() == 0 && aaView.getAlpha() == 1,"CarPlay stop hid the still-live AA output");
+        opensAaMaps(stock,context);
+        aa.alive=false;
+        fallsBack(stock,context,"Visible AA whose receiver died before notification");
+        aa.death.binderDied(); ui.runAll();
+        check(aaView.getAlpha() == 0 && aa.disconnects == 1 && cp.disconnects == 0,
+            "AA disconnect left a visible texture or disturbed CarPlay");
+        aa.visibility(aa.serial,true); ui.runAll();
+        fallsBack(stock,context,"AA visibility queued for a disconnected receiver");
+        stock.attachment.onViewDetachedFromWindow(stock); ui.runAll();
+        check(parent.children.size() == 2 && parent.children.get(1) == fade,
+            "Detach did not restore the OEM map and fade only");
+        ServiceManager.aaService=null;
+    }
+
     public static void main(String[] args) throws Exception {
         SystemProperties.values.put("sys.ehr.status","native-evidence");
         SystemProperties.values.put("sys.ehr.java","java-evidence");
@@ -158,7 +216,7 @@ public final class HomeSurfaceTest {
         opensMaps(original,context);
         context.denied=true;
         int attempts=context.attempts, broadcasts=context.sends;
-        check(!HomeSurface.openMaps(original),"Denied broadcast suppressed the stock tap");
+        check(!HomeSurface.openMaps(original,true,false),"Denied broadcast suppressed the stock tap");
         check(context.attempts == attempts+1 && context.sends == broadcasts,"Denied tap did not fail a single broadcast");
         context.denied=false;
 
@@ -267,6 +325,7 @@ public final class HomeSurfaceTest {
         ui.runDelayed();
         check(ServiceManager.lookups == lookups,"Detached Home kept polling");
         for (String event : new String[]{"visible","texture","receiver","detach"}) replacementRearms(event);
+        competingSources();
         System.out.println("Home diagnostics/ownership: passed (host boundary doubles)");
     }
 }
