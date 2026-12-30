@@ -2,7 +2,7 @@ name: HomeRoute release
 on:
   workflow_dispatch:
   push:
-    tags: ['v1.2.1']
+    tags: ['v1.2.2']
 
 permissions:
   contents: read
@@ -61,12 +61,12 @@ jobs:
       - name: Read both ZIPs with the Windows extractor
         shell: pwsh
         run: |
-          Expand-Archive homeroute-1.2.1.zip -DestinationPath installer
-          Expand-Archive homeroute-sdk-1.2.1.zip -DestinationPath sdk
-          if (!(Test-Path 'installer/NEMESIS.data') -or !(Test-Path 'sdk/homeroute-sdk-1.2.1.jar')) { throw 'Incomplete archive' }
+          Expand-Archive homeroute-1.2.2.zip -DestinationPath installer
+          Expand-Archive homeroute-sdk-1.2.2.zip -DestinationPath sdk
+          if (!(Test-Path 'installer/NEMESIS.data') -or !(Test-Path 'sdk/homeroute-sdk-1.2.2.jar')) { throw 'Incomplete archive' }
 
   draft:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2.1'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2.2'
     needs: windows
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -76,15 +76,24 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-files
-      - name: Attach artifacts to a new draft and check the uploaded bytes
+      - name: Attach artifacts to the release draft and check the uploaded bytes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          files=(homeroute-1.2.1.zip homeroute-sdk-1.2.1.zip SHA256SUMS.txt)
+          files=(homeroute-1.2.2.zip homeroute-sdk-1.2.2.zip SHA256SUMS.txt)
           sha256sum -c SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title 'HomeRoute 1.2.1' \
-            --notes 'Review the launcher SDK, installer checksum and vehicle results before publication.' "${files[@]}"
+          # A manual upload may have left an empty draft. Never overwrite assets.
+          matches=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == "v1.2.2") | [.draft, (.assets | length)] | @tsv')
+          if [[ -z "$matches" ]]; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title 'HomeRoute 1.2.2' \
+              --notes 'Review the launcher SDK, installer checksum and vehicle results before publication.' "${files[@]}"
+          elif [[ "$matches" == $'true\t0' ]]; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}"
+          else
+            echo 'Expected one empty draft or no release. Check existing assets before retrying.' >&2
+            exit 1
+          fi
           gh release download "$GITHUB_REF_NAME" --dir verify
           for file in "${files[@]}"; do cmp "$file" "verify/$file"; done

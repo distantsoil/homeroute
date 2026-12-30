@@ -108,9 +108,13 @@ Download `homeroute-sdk-1.2.2.zip` from [GitHub Releases](https://github.com/dis
 
 Start with the [launcher guide](https://github.com/distantsoil/homeroute/wiki/Launcher-SDK), [SDK reference](sdk/README.md) and [two-app example](sdk/example/BUILD.md). A compatible default Home activity can request a live surface using `connectLive()`. Third-party live display is experimental. The launcher must supply a native view and manage its visibility.
 
+## For maintainers
+
+[Build and publish a release](docs/releases.md) covers GitHub Actions, tag checks, Windows extraction and the NEMESIS Store upload. One workflow produces both the installer and developer kit.
+
 ## Local build
 
-For 1.2.2 the [Java refresh builder](tools/rebuild_java.py) checks the exact 1.2.1 installer, preserves the native payload, and rebuilds only the added receiver classes and package metadata. Changes to native code or OEM hooks require the full build below. The 1.2.1-only [release script](tools/release.sh) pins the installer digest, tools and dependencies. The SDK sample apps use a fresh development certificate for each build. Install both together on a fresh emulator.
+For 1.2.2 the [Java refresh builder](tools/rebuild_java.py) checks the exact 1.2.1 installer, preserves the native payload, and rebuilds only the added receiver classes and package metadata. Changes to native code or OEM hooks require the full build below. The 1.2.2 [release script](tools/release.sh) pins the installer digest, tools and dependencies. The SDK sample apps use a fresh development certificate for each build. Install both together on a fresh emulator.
 
 The Windows build uses sibling checkouts of [hmg_nemesis](https://github.com/xwtk/hmg_nemesis) for Porter and packaging, and [projection.carplay-aa](https://github.com/xwtk/projection.carplay-aa) for `native/livepatch/strip_gnu_dynamic.py`. Neither checkout is modified.
 
