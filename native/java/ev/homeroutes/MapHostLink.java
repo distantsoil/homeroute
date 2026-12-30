@@ -89,7 +89,7 @@ final class MapHostLink implements LiveCoordinator.Host {
             data.writeInterfaceToken(HOST);
             data.writeInt(V1);
             data.writeStrongBinder(next);
-            return host.transact(OFFER, data, reply, 0) && reply.readInt() == V1
+            return host.transact(OFFER, data, reply, 0) && acceptsOffer(reply)
                     ? OfferResult.ACCEPTED : OfferResult.REFUSED;
         } catch (RemoteException | RuntimeException unavailable) {
             return OfferResult.REFUSED;
@@ -97,6 +97,13 @@ final class MapHostLink implements LiveCoordinator.Host {
             data.recycle();
             reply.recycle();
         }
+    }
+
+    private static boolean acceptsOffer(Parcel reply) {
+        int bytes = reply.dataAvail();
+        // The published contract uses one int. ccNC writes a no-exception int before the version.
+        if (bytes == 4) return reply.readInt() == V1;
+        return bytes == 8 && reply.readInt() == 0 && reply.readInt() == V1;
     }
 
     private void finishOffer(Sink sink, OfferResult result) {

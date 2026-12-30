@@ -9,6 +9,7 @@ import android.view.Surface;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Jacob's MapHost v1 wire layout and ownership. No Android or vehicle IPC. */
 public final class MapHostLinkTest {
@@ -22,8 +23,9 @@ public final class MapHostLinkTest {
     private Bridge.LiveListener listener;
 
     public static void main(String[] args) {
-        new MapHostLinkTest().handoff(false);
-        new MapHostLinkTest().handoff(true);
+        new MapHostLinkTest().handoff(false, true);
+        new MapHostLinkTest().handoff(true, false);
+        rejectsUnexpectedReplies();
         new MapHostLinkTest().refusalAndPendingClose(0);
         new MapHostLinkTest().refusalAndPendingClose(-1);
         new MapHostLinkTest().invalidSize();
@@ -37,13 +39,15 @@ public final class MapHostLinkTest {
         assert home.sink == null : "Synchronous offer ran on policy queue";
     }
 
-    private void handoff(boolean aa) {
+    private void handoff(boolean aa, boolean raw) {
         start(aa);
+        if (raw) home.replyShape = p -> p.writeInt(1);
         home.early = true;
         offers.runAll();
         assert output.surface == null : "Pixels before protocol acceptance";
         policy.runAll();
-        assert output.surface != null && output.width == 832 && output.height == 720;
+        assert output.surface != null && output.width == 832 && output.height == 720
+                : "Expected " + (raw ? "raw" : "writeNoException-framed") + " offer reply to attach";
         assert home.events.equals(Arrays.asList("1:0"));
         listener.onPresented(1, output.grant);
         assert home.events.equals(Arrays.asList("1:0", "1:1"));
@@ -76,6 +80,30 @@ public final class MapHostLinkTest {
         output.surface.release(); output.surface = null;
         listener.onRetired(1, output.grant);
         assert drained;
+    }
+
+    private static void rejectsUnexpectedReplies() {
+        rejects("empty reply", p -> {});
+        rejects("truncated success header", Parcel::writeNoException);
+        rejects("raw refusal", p -> p.writeInt(0));
+        rejects("raw unknown version", p -> p.writeInt(2));
+        rejects("raw version with trailing data", p -> { p.writeInt(1); p.writeInt(1); });
+        rejects("framed refusal", p -> { p.writeNoException(); p.writeInt(0); });
+        rejects("framed unknown version", p -> { p.writeNoException(); p.writeInt(2); });
+        rejects("framed reply with trailing data", p -> { p.writeNoException(); p.writeInt(1); p.writeInt(1); });
+        rejects("security exception", p -> p.writeException(new SecurityException("system callers only")));
+        rejects("malformed exception header", p -> { p.writeInt(-1); p.writeInt(1); });
+    }
+
+    private static void rejects(String label, Consumer<Parcel> replyShape) {
+        MapHostLinkTest test = new MapHostLinkTest();
+        test.home.replyShape = replyShape;
+        test.home.early = true;
+        test.start(false);
+        test.offers.runAll();
+        test.policy.runAll();
+        assert test.drained && test.output.surface == null && test.home.events.isEmpty()
+                : label + " authorized a target or left the reservation held";
     }
 
     private void refusalAndPendingClose(int replyVersion) {
@@ -122,6 +150,7 @@ public final class MapHostLinkTest {
         IBinder sink;
         int version = 1;
         boolean early;
+        Consumer<Parcel> replyShape;
         final List<String> events = new ArrayList<>();
         final Binder owner = new Binder() {
             @Override protected boolean onTransact(int code, Parcel p, Parcel reply, int flags) {
@@ -137,7 +166,11 @@ public final class MapHostLinkTest {
             assert p.readInt() == 1;
             sink = p.readStrongBinder();
             if (early) attach(sink, UID, 1);
-            if (version >= 0) reply.writeInt(version);
+            if (replyShape != null) replyShape.accept(reply);
+            else if (version >= 0) {
+                reply.writeNoException();
+                reply.writeInt(version);
+            }
             return true;
         }
         boolean attach(IBinder endpoint, int uid, int generation) {

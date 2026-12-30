@@ -4,6 +4,12 @@ HomeRoute 1.2.2 adds an optional renderer for ccNC Home's MapHost v1 service. Th
 
 The theme needs only the generic MapHost service and card behavior described below. It can accept a renderer without bundling the HomeRoute SDK or naming HomeRoute. The ccNC Home 2.1.2 and 2.1.2.1 packages checked during development do not declare the service.
 
+## ccNC 2.1.2.2 compatibility
+
+The 2.1.2.2 build inspected for this integration exports `dev.ccnc.home/.MapHost` and matches the pinned signer. **Use CarPlay for the first parked test.** In this build, `HomeActivity.updateMap()` checks `proj.carplay` or the app's debug flag before selecting an available renderer. When ccNC detects Android Auto alone, the production card selects its fallback even if MapHost accepted an offer. If mode detection throws, ccNC marks both modes available. Reliable Android Auto selection needs a ccNC build that includes `proj.androidAuto` in the condition. HomeRoute keeps the same trust checks for both receivers.
+
+This assessment comes from the packaged APK and host tests. A successful offer does not confirm that the card attached a surface or displayed a frame.
+
 ## Before testing
 
 Use a parked test unit with a known recovery path. Confirm that factory Home, primary projection, audio and camera priority work before changing launchers. You need a compatible HomeRoute installation and a ccNC Home build that **exports MapHost v1**. The signing identity alone does not establish service availability.
@@ -21,7 +27,7 @@ The [signer check](../native/java/ev/homeroutes/MapHostTrust.java) uses the cert
 
 | Endpoint | Transaction |
 | --- | --- |
-| `dev.ccnc.home.IMapHost` | Synchronous code 1 offers version 1 and a sink Binder. Only a reply of 1 accepts. |
+| `dev.ccnc.home.IMapHost` | Synchronous code 1 offers version 1 and a sink Binder. The v1 spec gives a single integer reply. ccNC 2.1.2.2 writes `writeNoException()` before that integer. HomeRoute accepts exactly `[1]` or `[0, 1]`. |
 | `dev.ccnc.home.IMapSink` | One-way code 1 supplies owner, generation, presence flag 1, Surface, width and height. One-way code 2 detaches the matching owner and generation. |
 | `dev.ccnc.home.IMapOwner` | One-way code 1 reports generation and result. Results are 0 waiting, 1 visible, 2 hidden, 3 busy, 4 denied and 5 failed. |
 
@@ -31,6 +37,7 @@ Home is responsible for detaching and covering the card immediately when it is o
 
 ## Parked acceptance checks
 
+- With an authorized ADB connection, watch `adb logcat -v time -s ccncMapHost:I HomeRoutes:I`. Look for an accepted `offer, version 1`, then `surface N: state 0` and `surface N: state 1` for the same generation. Verify a changing picture on the card. An offer followed by `: not taken` is a refusal. A successful offer with no surface states warrants checking projection detection, card placement and visibility. Keep logs local and remove personal information before sharing excerpts.
 - With sharing off, verify the stock fallback. With sharing on, check each supported phone and transport separately. Compare actual map changes with the primary display. Check audio, HUD, full-screen switching and reconnect.
 - During page changes, card editing, valet and camera takeover, verify that the old picture disappears immediately. Confirm the first picture after returning belongs to the current session. Test loss of focus, Home switching, process death and phone disconnection.
 - Verify a rejected or missing service leaves the normal projection session usable. Repeat the factory Home and SDK regression checks and check removal and recovery before release.
