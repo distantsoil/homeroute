@@ -7,6 +7,7 @@ public final class Surface implements Parcelable {
     public boolean released;
     public Surface() {}
     public Surface(SurfaceTexture texture) {}
+    public boolean isValid() { return !released; }
     public void release() {
         if (released) throw new AssertionError("Surface released twice");
         released=true;

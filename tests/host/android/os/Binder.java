@@ -4,7 +4,8 @@ import java.io.FileDescriptor;
 
 /** Test-only in-process Binder; no Android runtime or IPC. */
 public class Binder implements IBinder {
-    public static int getCallingUid() { return 1000; }
+    public static int callingUid=1000;
+    public static int getCallingUid() { return callingUid; }
     public boolean isBinderAlive() { return true; }
     public boolean pingBinder() { return true; }
     public void linkToDeath(DeathRecipient recipient, int flags) throws RemoteException {}

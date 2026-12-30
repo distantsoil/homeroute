@@ -1,3 +1,5 @@
+> **For HomeRoute 1.2.1**, follow the [launcher SDK guide](https://github.com/distantsoil/homeroute/wiki/Launcher-SDK) and [Java API reference](../sdk/README.md). The 1.0.6 proposal below and its PDF are historical. Use the SDK instead of implementing the proposed protocol.
+
 # Hosting a HomeRoute map in your launcher
 
 **Gen5W launcher developer guide · HomeRoute 1.0.6 · Android 4.4 / API 19 · 29 December 2026**

@@ -162,6 +162,19 @@ class JavaStartupTests(unittest.TestCase):
     def test_android_auto_annex_b_bounds_and_disconnect(self):
         self.decoder_case('aa')
 
+    def test_live_receiver_grants_and_graphics_retirement(self):
+        for case in ('live-cp', 'live-aa', 'live-factory', 'live-swap-race',
+                     'live-swap-failure', 'live-retire-failure'):
+            with self.subTest(case=case):
+                self.decoder_case(case)
+
+    def test_failed_factory_teardown_blocks_custom_output(self):
+        for failure in ('detach', 'swap', 'context', 'release-exception'):
+            with self.subTest(failure=failure):
+                subprocess.run([self.java, '-ea', '-classpath', self.classpath,
+                    'ev.homeroutes.DecoderStartupTest', 'live-factory-retire-failure', failure],
+                    check=True, timeout=10)
+
     def test_capture_is_private_opt_in_bounded_and_does_not_overwrite(self):
         self.decoder_case('capture')
 
