@@ -37,7 +37,7 @@ public final class Refresh {
         String check=render(prefix,added(old),old.refD);
         if(!check.equals(text)){
             Files.write(Paths.get(args[2]+".control"),check.getBytes(StandardCharsets.UTF_8));
-            throw new IllegalStateException("1.2.0 delta roundtrip failed");
+            throw new IllegalStateException("Baseline delta roundtrip failed");
         }
         System.out.println(base.getName()+" baseline delta reproduced byte-for-byte");
         Map<String,String> next=Main.readTree(new File(args[1]));

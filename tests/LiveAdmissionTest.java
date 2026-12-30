@@ -1,6 +1,9 @@
 package ev.homeroutes;
 
 import android.content.ComponentName;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.ServiceInfo;
+import java.security.MessageDigest;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,7 +15,39 @@ public final class LiveAdmissionTest {
     private static final int HOME = 10123;
     private static boolean released;
 
-    public static void main(String[] args) {
+    private static void mapHostIdentity() throws Exception {
+        String name = "dev.ccnc.home";
+        byte[] signature = {1,2,3};
+        byte[] pin = MessageDigest.getInstance("SHA-256").digest(signature);
+        Install home = new Install(HOME, name, "Main", signature, 5);
+        assert home.signedBy(name, pin);
+        assert !home.signedBy("other", pin);
+        pin[0] ^= 1;
+        assert !home.signedBy(name, pin);
+        assert !home.matches(new Install(HOME, name, "Main", signature, 6));
+
+        ServiceInfo service = new ServiceInfo();
+        service.name = "dev.ccnc.home.MapHost";
+        service.packageName = name;
+        service.applicationInfo.uid = HOME;
+        assert !MapHostTrust.eligibleService(null, HOME);
+        assert MapHostTrust.eligibleService(service, HOME);
+        assert !MapHostTrust.eligibleService(service, HOME+1);
+        service.exported = false;
+        assert !MapHostTrust.eligibleService(service, HOME);
+        service.exported = true;
+        service.applicationInfo.flags = ApplicationInfo.FLAG_DEBUGGABLE;
+        assert !MapHostTrust.eligibleService(service, HOME);
+        service.applicationInfo.flags = 0;
+        service.flags = ServiceInfo.FLAG_ISOLATED_PROCESS;
+        assert !MapHostTrust.eligibleService(service, HOME);
+        service.flags = 0;
+        service.name = "dev.ccnc.home.Other";
+        assert !MapHostTrust.eligibleService(service, HOME);
+    }
+
+    public static void main(String[] args) throws Exception {
+        mapHostIdentity();
         Install approved = new Install(HOME, "home", "Main", new byte[]{1}, 5);
         assert approved.isTop(new ComponentName("home","Main"));
         assert !approved.isTop(new ComponentName("home","Preview"));

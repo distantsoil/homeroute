@@ -1,4 +1,4 @@
-"""Manual 1.2.1 candidate build from the pinned 1.2.0 installer, without OEM material.
+"""Manual 1.2.2 candidate build from the pinned 1.2.1 installer, without OEM material.
 
 Only for this Java-only change. This does not replace the full release build, stock
 Porter replay, or native gate tests. Never use an unpacked or re-zipped input.
@@ -17,7 +17,7 @@ import zipfile
 
 from build import ROOT, require_closed, run
 
-BASE = '7815215a7336b740de018da9bb2eb74d44699b4212cf69d68c83f0a12a5be48f'
+BASE = '08dcdded720da724e6bd82cb7b8bdbb2c51ae8faf98410229e7aa7e68ddb4223'
 APPS = ('HKMC_DiPO', 'HKMC_GPM')
 META = 'NEMESIS.data'
 
@@ -42,8 +42,14 @@ def metadata(baseline):
     old.read_string(baseline.decode())
     data = (ROOT / 'package' / META).read_bytes()
     new.read_string(data.decode())
-    check(b'\r' not in data and new['nemesis']['package-version'] == '1.2.1', 'Wrong version or EOL')
-    for key in ('package-version', 'short-desc', 'changelog'):
+    check(b'\r' not in data and new['nemesis']['package-version'] == '1.2.2', 'Wrong version or EOL')
+    # Only the MapHost choice may be added. A permissive default cannot ship by accident.
+    old['setting.5'] = {
+        'key': 'ccnc-map', 'type': 'choice', 'default': 'off', 'choices': 'off:Off|on:Allow',
+        'applies': 'connect', 'title': 'Share map with ccNC Home',
+        'summary': "Allow ccNC Home to display your phone's map on its Map card. Reconnect the phone after changing.",
+    }
+    for key in ('package-version', 'changelog'):
         old['nemesis'][key] = new['nemesis'][key]
     check(old == new, 'Changed installation contract')
     return data
@@ -66,10 +72,10 @@ def compile_classes(work, android, tools, jars, porter):
 
 def rebuild(args, work):
     raw = args.base.read_bytes()
-    check(hashlib.sha256(raw).hexdigest() == BASE, 'Not the verified HomeRoute 1.2.0 installer')
+    check(hashlib.sha256(raw).hexdigest() == BASE, 'Not the verified HomeRoute 1.2.1 installer')
     # Refuse to freeze modified native or OEM integration code into an apparent update.
-    run('git', 'diff', '--exit-code', '--quiet', 'v1.2.0', '--', 'native', ':!native/java')
-    run('git', 'diff', '--exit-code', '--quiet', 'v1.2.0', '--',
+    run('git', 'diff', '--exit-code', '--quiet', 'v1.2.1', '--', 'native', ':!native/java')
+    run('git', 'diff', '--exit-code', '--quiet', 'v1.2.1', '--',
         'native/java/ev/homeroutes/HomeSurface.java', 'tools/build.py', 'tools/Pack.java',
         'tools/build_codec.py', 'tools/native_patch.py', 'LICENSE', 'NOTICE')
     pack = work / 'package'
@@ -103,8 +109,8 @@ def rebuild(args, work):
                 original, group, pack / rel)
         staged = work / 'staged.zip'
         run(sys.executable, core / 'tools/make_nemesis_package.py', pack, '-o', staged)
-        candidate = work / 'homeroute-1.2.1.zip'
-        # Preserve 1.2.0 entry attributes, including those of the recovery and install scripts.
+        candidate = work / 'homeroute-1.2.2.zip'
+        # Preserve 1.2.1 entry attributes, including those of the recovery and install scripts.
         with zipfile.ZipFile(staged) as z, zipfile.ZipFile(candidate, 'w') as dst:
             check(sorted(z.namelist()) == sorted(base.namelist()), 'Unexpected package manifest')
             for info in base.infolist():

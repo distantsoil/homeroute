@@ -235,10 +235,19 @@ public final class StartupTest {
             String cluster="map-content=card\r\naa-view=cluster\r\naa-resolution=native\r\naa-guidance=clean\r\n";
             Files.write(file.toPath(),"map-content=both\n".getBytes("UTF-8"));
             aaProfile(file,15);
+            check(!AaSession.readSettings(file).shareWithCcnc, "Missing opt-in");
             for (String resolution : new String[]{"native","540p"}) {
                 Files.write(file.toPath(),("cp-resolution="+resolution+"\n"+cluster).getBytes("UTF-8"));
                 aaProfile(file,15);
             }
+            for (String value : new String[]{"on","off"}) {
+                Files.write(file.toPath(),(cluster+"ccnc-map="+value+"\n").getBytes("UTF-8"));
+                aaProfile(file,15);
+                check(AaSession.readSettings(file).shareWithCcnc == "on".equals(value), "MapHost consent");
+            }
+            Files.write(file.toPath(),"aa-view=off\nccnc-map=on\n".getBytes("UTF-8"));
+            aaProfile(file,0);
+            check(AaSession.readSettings(file).shareWithCcnc, "Android Auto Off also disabled CarPlay");
             for (String previous : new String[]{"standard","extended"}) {
                 Files.write(file.toPath(),(cluster+"aa-protocol="+previous).getBytes("UTF-8"));
                 aaProfile(file,15);
@@ -254,10 +263,11 @@ public final class StartupTest {
             aaProfile(file,2);
             Files.write(file.toPath(),"aa-view=cluster\naa-resolution=480p\naa-guidance=standard".getBytes("UTF-8"));
             aaProfile(file,3);
-            for (String malformed : new String[]{"aa-view=Cluster", "aa-resolution=720p", "aa-guidance=clean x",
+            for (String malformed : new String[]{"ccnc-map=yes", "ccnc-map=on\nccnc-map=on", "aa-view=Cluster", "aa-resolution=720p", "aa-guidance=clean x",
                     "aa-view=map\naa-view=cluster", "aa-guidance=clean\0","",cluster+new String(new char[4096])}) {
                 Files.write(file.toPath(),malformed.getBytes("UTF-8"));
                 aaProfile(file,0);
+                check(!AaSession.readSettings(file).shareWithCcnc, "Malformed preferences authorized a host");
             }
             Files.delete(file.toPath());
             aaProfile(file,0);

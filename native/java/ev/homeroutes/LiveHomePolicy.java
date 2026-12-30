@@ -38,6 +38,15 @@ final class LiveHomePolicy implements LiveCoordinator.Policy {
                     activity.equals(component.getClassName());
         }
 
+        boolean signedBy(String expectedPackage, byte[] digest) {
+            if (!expectedPackage.equals(name) || signer.length == 0) return false;
+            try {
+                return Arrays.equals(digest, java.security.MessageDigest.getInstance("SHA-256").digest(signer));
+            } catch (java.security.NoSuchAlgorithmException unavailable) {
+                return false;
+            }
+        }
+
         boolean matches(Install other) {
             return other != null && uid >= 10000 && uid <= 19999 && uid == other.uid &&
                     name.equals(other.name) && activity.equals(other.activity) &&

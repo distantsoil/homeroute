@@ -173,6 +173,17 @@ p.write_text(json.dumps(values))
             'sys.ehr.aa.codec':'','sys.ehr.aa.colors':'','sys.ehr.aa.order':'',
             'sys.ehr.aa.java':'','sys.ehr.aa.render':'','sys.ehr.aa.home':'','other':'keep'})
 
+    def test_ccnc_map_card_needs_explicit_consent(self):
+        config=configparser.ConfigParser(interpolation=None)
+        config.read(ROOT/'package/NEMESIS.data',encoding='utf-8')
+        self.assertEqual(config['nemesis']['package-version'],'1.2.2')
+        setting=config['setting.5']
+        self.assertEqual(setting['key'],'ccnc-map')
+        self.assertEqual(setting['type'],'choice')
+        self.assertEqual(setting['default'],'off')
+        self.assertEqual(setting['choices'],'off:Off|on:Allow')
+        self.assertEqual(setting['applies'],'connect')
+
     def test_package_declares_separate_carplay_and_android_auto_settings(self):
         config=configparser.ConfigParser(interpolation=None)
         config.read(ROOT/'package/NEMESIS.data',encoding='utf-8')

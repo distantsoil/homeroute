@@ -84,6 +84,7 @@ public final class Bridge {
                 if (takingFactorySlot) {
                     if (livePicture != null && !factoryRetirementPending) notifyLiveUnavailable(livePicture.session);
                     if (liveGrant != null) retireLiveGrant(liveGrant);
+                    MapHostProvider.changed();
                 }
                 video.target(surface,width,height);
             }
@@ -111,6 +112,10 @@ public final class Bridge {
     static synchronized boolean candidate() {
         return loaded && rendererInitialized && factoryIdle() && livePicture != null &&
                 active(livePicture.session) && failedLiveSession != livePicture.session;
+    }
+
+    static synchronized long candidateSession() {
+        return candidate() ? session : 0;
     }
 
     static synchronized boolean checkRenderer(Runnable callback) {
@@ -231,12 +236,14 @@ public final class Bridge {
     static synchronized void livePictureUnavailable(long token) {
         if (livePicture != null && livePicture.session == token) {
             livePicture=null;
+            MapHostProvider.changed();
             if (owner == null && !factoryRetirementPending) notifyLiveUnavailable(token);
         }
         if (liveGrant != null && liveGrant.session == token) retireLiveGrant(liveGrant);
     }
 
     private static void notifyLiveReady() {
+        MapHostProvider.changed();
         final LiveReceiver receiver=liveReceiver;
         final LivePicture picture=livePicture;
         if (receiver == null || picture == null || owner != null || factoryRetirementPending ||
@@ -353,6 +360,7 @@ public final class Bridge {
             if (rendererInitialized) enableReceiver();
             if (liveContext != null) {
                 LiveProvider.install(liveContext, androidAuto);
+                MapHostProvider.install(liveContext, androidAuto);
                 liveContext = null;
             }
             Log.i("HomeRoutes","Home surface service published");
