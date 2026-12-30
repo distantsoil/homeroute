@@ -43,11 +43,11 @@ def metadata(baseline):
     data = (ROOT / 'package' / META).read_bytes()
     new.read_string(data.decode())
     check(b'\r' not in data and new['nemesis']['package-version'] == '1.2.2', 'Wrong version or EOL')
-    # Only the MapHost choice may be added. A permissive default cannot ship by accident.
+    # Pin the MapHost choice and its default. All existing settings must match 1.2.1.
     old['setting.5'] = {
-        'key': 'ccnc-map', 'type': 'choice', 'default': 'off', 'choices': 'off:Off|on:Allow',
+        'key': 'ccnc-map', 'type': 'choice', 'default': 'on', 'choices': 'off:Off|on:Allow',
         'applies': 'connect', 'title': 'Share map with ccNC Home',
-        'summary': "Allow ccNC Home to display your phone's map on its Map card. Reconnect the phone after changing.",
+        'summary': "ccNC Home can display your phone's location and route on its Map card. Reconnect after changing.",
     }
     for key in ('package-version', 'changelog'):
         old['nemesis'][key] = new['nemesis'][key]

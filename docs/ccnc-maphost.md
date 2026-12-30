@@ -14,10 +14,12 @@ This assessment comes from the packaged APK and host tests. A successful offer d
 
 Use a parked test unit with a known recovery path. Confirm that factory Home, primary projection, audio and camera priority work before changing launchers. You need a compatible HomeRoute installation and a ccNC Home build that **exports MapHost v1**. The signing identity alone does not establish service availability.
 
-1. Select ccNC Home as the default Android Home activity. Open its Map card.
-2. In **NEMESIS Manager → My Packages → HomeRoute → Settings**, set **Share map with ccNC Home** to **Allow**. This lets the selected launcher receive the phone's map, which can include your location and route. The default is **Off**.
+1. Select ccNC Home as the default Android Home activity. The Map card is hidden by default in 2.1.2.2. While parked, long-press a Home card, choose **Add Widget → Map**, then tap **Done**. If Home closes, stop and capture the relevant log excerpt before changing settings. The card cannot display a live map during editing.
+2. In **NEMESIS Manager → My Packages → HomeRoute → Settings**, check **Share map with ccNC Home**. It defaults to **Allow**. The verified launcher can receive a picture including your location and route. Set it to **Off** before connecting the phone if you prefer to keep that picture private.
 3. Reconnect the phone. For Android Auto, leave the Android Auto view enabled. Start guidance and check that the picture actually changes.
 4. To withdraw consent, set the option to **Off**. Reconnect the phone after changing settings. ccNC should fall back to its own map when no renderer is available.
+
+The original private 1.2.2 RC1 defaulted to **Off**. NEMESIS carries forward settings that differ from the previous default. An upgrade from RC1 can therefore switch sharing to **Allow** even if you previously switched it back to **Off**. Check this setting after upgrading. Missing or malformed settings still block sharing.
 
 ## Renderer contract
 

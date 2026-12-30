@@ -94,7 +94,7 @@ These results apply only to the tested receiver build. Original screenshots and 
 
 ## For developers
 
-The 1.2.2 development branch adds [ccNC MapHost v1](docs/ccnc-maphost.md) alongside the SDK. It requires explicit opt-in and a compatible ccNC Home service. Vehicle testing is pending.
+The 1.2.2 development branch adds [ccNC MapHost v1](docs/ccnc-maphost.md) alongside the SDK. Map sharing defaults to **Allow** for a compatible, verified ccNC Home launcher. The picture may include your location and route. To disable sharing, set **Share map with ccNC Home** to **Off** in HomeRoute settings and reconnect the phone. Vehicle testing is pending.
 
 Download `homeroute-sdk-1.2.1.zip` from [GitHub Releases](https://github.com/distantsoil/homeroute/releases/tag/v1.2.1). The developer kit contains a Java library, source, a simulator and an example app. Only `homeroute-1.2.1.zip` is a NEMESIS installer.
 
