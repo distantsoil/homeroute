@@ -177,6 +177,7 @@ p.write_text(json.dumps(values))
         config=configparser.ConfigParser(interpolation=None)
         config.read(ROOT/'package/NEMESIS.data',encoding='utf-8')
         self.assertEqual(config['nemesis']['package-version'],'1.2.2')
+        self.assertLessEqual(len(config['nemesis']['changelog'].strip('"')),64)
         setting=config['setting.5']
         self.assertEqual(setting['key'],'ccnc-map')
         self.assertEqual(setting['type'],'choice')

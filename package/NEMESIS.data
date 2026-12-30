@@ -7,7 +7,7 @@ package-version=1.2.2
 favicon=icon.png
 short-desc="CarPlay and Android Auto maps for Gen5W Home launchers."
 detailed-desc="Show a second map on Gen5W Home with wired or wireless CarPlay and Android Auto. Tap the map to open projection. Requires compatible receiver software. By distantsoil. Support: https://ko-fi.com/distantsoil"
-changelog="Share the phone map with compatible ccNC Home by default. Turn sharing off in HomeRoute settings."
+changelog="Map sharing with compatible ccNC Home is on by default."
 os=any
 models=any
 depends=usb-handler@>=1.18.0,projection.carplay-aa@>=1.0.27,!projection.carplay-ultra,!homeroutes,!ev.homeroutes

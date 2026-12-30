@@ -6,15 +6,15 @@ The theme needs only the generic MapHost service and card behavior described bel
 
 ## ccNC 2.1.2.2 compatibility
 
-The 2.1.2.2 build inspected for this integration exports `dev.ccnc.home/.MapHost` and matches the pinned signer. **Use CarPlay for the first parked test.** In this build, `HomeActivity.updateMap()` checks `proj.carplay` or the app's debug flag before selecting an available renderer. When ccNC detects Android Auto alone, the production card selects its fallback even if MapHost accepted an offer. If mode detection throws, ccNC marks both modes available. Reliable Android Auto selection needs a ccNC build that includes `proj.androidAuto` in the condition. HomeRoute keeps the same trust checks for both receivers.
+The 2.1.2.2 build inspected for this integration exports `dev.ccnc.home/.MapHost` and matches the pinned signer. **Use CarPlay with this build.** In this build, `HomeActivity.updateMap()` checks `proj.carplay` or the app's debug flag before selecting an available renderer. When ccNC detects Android Auto alone, the production card selects its fallback even if MapHost accepted an offer. If mode detection throws, ccNC marks both modes available. Reliable Android Auto selection needs a ccNC build that includes `proj.androidAuto` in the condition. HomeRoute keeps the same trust checks for both receivers.
 
-This assessment comes from the packaged APK and host tests. A successful offer does not confirm that the card attached a surface or displayed a frame.
+A vehicle tester reported success and supplied a screenshot of the Map widget with CarPlay connected. A still image cannot confirm frame updates, the source of the pixels or recovery after disconnect.
 
 ## Before testing
 
 Use a parked test unit with a known recovery path. Confirm that factory Home, primary projection, audio and camera priority work before changing launchers. You need a compatible HomeRoute installation and a ccNC Home build that **exports MapHost v1**. The signing identity alone does not establish service availability.
 
-1. Select ccNC Home as the default Android Home activity. The Map card is hidden by default in 2.1.2.2. While parked, long-press a Home card, choose **Add Widget → Map**, then tap **Done**. If Home closes, stop and capture the relevant log excerpt before changing settings. The card cannot display a live map during editing.
+1. Select ccNC Home as the default Android Home activity. The Map card is hidden by default in 2.1.2.2. While parked, swipe left from the Welcome screen to the app grid. Long-press an app icon, choose **Add Widget → Map**, then tap **Done**. Look for the two-column widget on the grid. The Welcome screen’s Left Card and Right Card selectors do not include Map. If Home closes, stop and capture the relevant log excerpt before changing settings. The card cannot display a live map during editing.
 2. In **NEMESIS Manager → My Packages → HomeRoute → Settings**, check **Share map with ccNC Home**. It defaults to **Allow**. The verified launcher can receive a picture including your location and route. Set it to **Off** before connecting the phone if you prefer to keep that picture private.
 3. Reconnect the phone. For Android Auto, leave the Android Auto view enabled. Start guidance and check that the picture actually changes.
 4. To withdraw consent, set the option to **Off**. Reconnect the phone after changing settings. ccNC should fall back to its own map when no renderer is available.
