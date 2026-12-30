@@ -1,0 +1,90 @@
+name: HomeRoute release
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v1.2.1']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: homeroute
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: homeroute
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash tools/release.sh check
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: xwtk/hmg_nemesis
+          ref: 83ffc52b849ba3fe2e8b585cac2c2796044f6293
+          path: hmg_nemesis
+          persist-credentials: false
+          sparse-checkout: |
+            NEMESIS Source/porter/src
+            NEMESIS Source/tools
+      - name: Select Java 17 and install Android dependencies
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          sudo apt-get update -qq
+          sudo apt-get install -y mksh
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-19" "platforms;android-30" "build-tools;34.0.0"
+      - name: Test release checks, installer, receivers and SDK
+        run: |
+          python3 -m unittest tests.test_release tests.test_lifecycle tests.test_java_startup tests.test_live_coordinator tests.test_launcher_sdk
+          python3 tests/test_scripts.py -k patch_wrapper
+          HOMEROUTE_PATCH_SHELL=mksh python3 tests/test_scripts.py -k patch_wrapper
+      - run: bash tools/release.sh build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: homeroute/dist/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+      - name: Read both ZIPs with the Windows extractor
+        shell: pwsh
+        run: |
+          Expand-Archive homeroute-1.2.1.zip -DestinationPath installer
+          Expand-Archive homeroute-sdk-1.2.1.zip -DestinationPath sdk
+          if (!(Test-Path 'installer/NEMESIS.data') -or !(Test-Path 'sdk/homeroute-sdk-1.2.1.jar')) { throw 'Incomplete archive' }
+
+  draft:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2.1'
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+      - name: Attach artifacts to a new draft and check the uploaded bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          files=(homeroute-1.2.1.zip homeroute-sdk-1.2.1.zip SHA256SUMS.txt)
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title 'HomeRoute 1.2.1' \
+            --notes 'Review the launcher SDK, installer checksum and vehicle results before publication.' "${files[@]}"
+          gh release download "$GITHUB_REF_NAME" --dir verify
+          for file in "${files[@]}"; do cmp "$file" "verify/$file"; done
