@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Run from the HomeRoute root. Only the 1.2.1 Java refresh is supported.
+# Run from the HomeRoute root. Only the 1.2.2 Java refresh is supported.
 set -euo pipefail
-version=1.2.1
+version=1.2.2
 tag="v$version"
 installer="homeroute-$version.zip"
 kit="homeroute-sdk-$version.zip"
-expected=08dcdded720da724e6bd82cb7b8bdbb2c51ae8faf98410229e7aa7e68ddb4223
+expected=f0396fbb7a5e0030b47accdaa4c80a0994aeb7e01cb718a081ccc018406dde80
 
 if [[ "$(grep '^package-version=' package/NEMESIS.data)" != "package-version=$version" ]]; then
     echo "Only the reviewed $version candidate can use this builder." >&2
@@ -35,7 +35,7 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/jars" "$work/api19"
 
 # Reject a changed baseline before opening it (rebuild_java.py checks its digest).
-curl --proto '=https' -fsSL --retry 3 -o "$work/base.zip" \
+curl --proto '=https' -fsSL --retry 3 -o "$work/initial.zip" \
     https://github.com/distantsoil/homeroute/releases/download/v1.2.0/homeroute-1.2.0.zip
 while read -r digest path; do
     file="$work/jars/${path##*/}"
@@ -46,7 +46,16 @@ done < tools/porter.sha256
 mapfile -t sources < <(find native/java sdk/src sdk/example/src sdk/simulator/src -name '*.java' | sort)
 javac -source 8 -target 8 -bootclasspath "$ANDROID_HOME/platforms/android-19/android.jar:$tools/core-lambda-stubs.jar" \
     -d "$work/api19" "${sources[@]}"
-python3 tools/rebuild_java.py --base "$work/base.zip" --android "$platform" --tools "$tools" --jars "$work/jars"
+# Reproduce the unpublished intermediate installer from reviewed, public source.
+# Both builders verify the digest of their input before opening the ZIP.
+previous=d761f961533df0839fdd04b8738485917ec848cf08fcf54b0d998013bc222c99
+[[ "$(git rev-parse 'refs/tags/v1.2.1^{commit}')" == "$previous" ]]
+git clone --local --quiet --no-checkout . "$work/previous"
+git -C "$work/previous" checkout --quiet --detach "$previous"
+ln -s "$PWD/../hmg_nemesis" "$work/hmg_nemesis"
+build_args=(--android "$platform" --tools "$tools" --jars "$work/jars")
+(cd "$work/previous" && python3 tools/rebuild_java.py --base "$work/initial.zip" "${build_args[@]}")
+python3 tools/rebuild_java.py --base "$work/previous/dist/homeroute-1.2.1.zip" "${build_args[@]}"
 echo "$expected  dist/$installer" | sha256sum -c -
 
 # SDK sample APKs share a disposable development certificate. Only explicit files ship.
