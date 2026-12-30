@@ -1,5 +1,6 @@
 package android.net;
 public final class LocalSocket {
+    public static final int SOCKET_STREAM = 2;
     public static LocalSocket held;
     public LocalSocket(int kind) {}
     public void bind(LocalSocketAddress address) throws java.io.IOException {

@@ -25,6 +25,7 @@ final class LiveProvider extends BroadcastReceiver {
     static final String ACTION = "ev.homeroute.live.DISCOVER_V1";
     static final String ENDPOINT = "ev.homeroute.live.endpoint";
     static final String OPEN = "ev.homeroute.live.open.v1";
+    static final String SLOT = "ev.homeroute.live.slot.v1";
     private static final long CHECK_MS = 750, DEADLINE_MS = 4000;
     private final Context context;
     private final Handler queue = new Handler(Looper.getMainLooper());
@@ -78,7 +79,7 @@ final class LiveProvider extends BroadcastReceiver {
             // Both receivers contend for one kernel name. Never listen, connect or send data.
             // The winning coordinator owns it until exact GL retirement or process death.
             lock = new LocalSocket(LocalSocket.SOCKET_STREAM);
-            lock.bind(new LocalSocketAddress("ev.homeroute.live.slot.v1", LocalSocketAddress.Namespace.ABSTRACT));
+            lock.bind(new LocalSocketAddress(SLOT, LocalSocketAddress.Namespace.ABSTRACT));
             LiveHandoff link = LiveHandoff.openFrom(caller, queue, owner, policy, DEADLINE_MS);
             if (link == null) return;
             final LocalSocket reservation = lock;
@@ -94,8 +95,20 @@ final class LiveProvider extends BroadcastReceiver {
         }
     }
 
-    private static void release(LocalSocket socket) {
+    static void release(LocalSocket socket) {
         try { socket.close(); } catch (IOException ignored) { /* Remain unavailable on failure. */ }
+    }
+
+    static boolean foreground(Context context, LiveHomePolicy.Install home) {
+        ActivityManager tasks = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        List<ActivityManager.RunningTaskInfo> top = tasks.getRunningTasks(1);
+        return top != null && !top.isEmpty() && home.isTop(top.get(0).topActivity);
+    }
+
+    static boolean safetyClear(Context context) {
+        PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        KeyguardManager lock = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+        return power.isScreenOn() && !lock.isKeyguardLocked();
     }
 
     private final class Eligibility implements LiveHomePolicy.Evidence {
@@ -107,16 +120,8 @@ final class LiveProvider extends BroadcastReceiver {
         // LiveHomePolicy re-resolves the component, unique UID, signer and update on each check.
         public boolean consentCurrent() { return owner.isBinderAlive(); }
         public boolean peersAuthenticated() { return android.os.Process.myUid() == 1000 && Bridge.candidate(); }
-        public boolean foregroundHome() {
-            ActivityManager tasks = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-            List<ActivityManager.RunningTaskInfo> top = tasks.getRunningTasks(1);
-            return top != null && !top.isEmpty() && home.isTop(top.get(0).topActivity);
-        }
-        public boolean safetyClear() {
-            PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-            KeyguardManager lock = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
-            return power.isScreenOn() && !lock.isKeyguardLocked();
-        }
+        public boolean foregroundHome() { return foreground(context, home); }
+        public boolean safetyClear() { return LiveProvider.safetyClear(context); }
         public boolean factoryExcluded() { return Bridge.factoryIdle() && Bridge.otherFactoryIdle(aa); }
     }
 

@@ -1,4 +1,4 @@
-# HomeRoute launcher SDK 1.2.1
+# HomeRoute launcher SDK 1.2.2
 
 Use local simulation to try a map panel in a native Gen5W Home layout. It draws an animated synthetic map with labeled corners and provides view-scoped state events. Android 4.4 (API 19) or later is required. It runs with the phone disconnected. Live projection requires the matching HomeRoute installer and a compatible default Home app. Navigation actions remain disabled.
 
@@ -12,7 +12,7 @@ Use local simulation to try a map panel in a native Gen5W Home layout. It draws 
 
 ## Add a slot to your launcher
 
-Add `homeroute-sdk-1.2.1.jar` or [the SDK Java sources](src/ev/homeroute/sdk/) to your app. The SDK has no dependencies beyond the Android platform. Place one `HomeRouteView` over your fallback in a hardware-accelerated native layout. The map fits the source inside the slot. Unused space shows the fallback behind it.
+Add `homeroute-sdk-1.2.2.jar` or [the SDK Java sources](src/ev/homeroute/sdk/) to your app. The SDK has no dependencies beyond the Android platform. Place one `HomeRouteView` over your fallback in a hardware-accelerated native layout. The map fits the source inside the slot. Unused space shows the fallback behind it.
 
 ```java
 // In your Activity, import ev.homeroute.sdk.HomeRouteView.
@@ -66,7 +66,7 @@ The listener receives an initial immutable [snapshot](src/ev/homeroute/sdk/HomeR
 
 Keep callbacks short. Avoid changing the view hierarchy during a callback because the first visible event occurs inside the draw pass. Use `View.post` to defer layout changes.
 
-In 1.2.1, `tapEligible` and `requestNavigation()` always return `false`. The host owns gestures and fallback. The host must yield to vehicle UI and remove any preview or recording path for live pixels.
+In 1.2.2, `tapEligible` and `requestNavigation()` always return `false`. The host owns gestures and fallback. The host must yield to vehicle UI and remove any preview or recording path for live pixels.
 
 ## Live output on Gen5W
 
@@ -76,4 +76,4 @@ The receiver verifies the selected component, foreground task, single-package ap
 
 Keep fallback visible during `AWAITING_LIVE_FRAME`. The view reports `LIVE_PICTURE` with `CARPLAY` or `ANDROID_AUTO` after a swap and a texture update for the same surface. This does not prove that the picture is moving or that guidance is active. Set `setPageActive(false)` for covered pages, launcher previews, camera, valet or emergency UI. Use `disconnect()` to stop discovery.
 
-The live API is experimental. A third-party default launcher has yet to demonstrate live phone output on a vehicle. The ordinary example APK does not become your default Home. The ccNC extension widget cannot host this view. Its launcher would need a native integration.
+The live API is experimental. The ordinary example APK does not become your default Home. ccNC Home 2.1.2.2 uses its own MapHost v1 service for the built-in Map widget. HomeRoute speaks that protocol directly, so the theme does not need this SDK.

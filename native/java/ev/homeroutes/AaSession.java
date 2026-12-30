@@ -26,7 +26,7 @@ public final class AaSession {
     };
     private static final String LIB = "/data/nemesis/apps/homeroute/files/libhomeroute_aa.so";
     private static final String ARM = "sys.ehr.aa_test";
-    private static final File SETTINGS = new File("/data/nemesis/settings/homeroute");
+    static final File SETTINGS = new File("/data/nemesis/settings/homeroute");
     private static final int MAP = 1, CARD = 2, CLUSTER = 3, VIEW = 3, HD = 4, CLEAN = 8;
     private static final int USB = 1, WIRELESS = 2, VIDEO = 14, INPUT = 15;
     private static Boolean supported;
@@ -220,28 +220,39 @@ public final class AaSession {
                 .invoke(null,ARM);
         if (!"".equals(override)) return 0;
         try {
-            return savedProfile(settings);
+            return readSettings(settings).profile;
         } catch (IOException | SecurityException error) {
             Log.i(TAG,"Settings unavailable");
             return 0;
         }
     }
 
-    private static int savedProfile(File file) throws IOException {
-        if (!file.equals(file.getCanonicalFile())) return 0;
+    // Both receivers read the same bounded file. Android Auto Off must not revoke CarPlay.
+    static final class SavedSettings {
+        final int profile;
+        final boolean shareWithCcnc;
+        SavedSettings(int profile, boolean shareWithCcnc) {
+            this.profile = profile;
+            this.shareWithCcnc = shareWithCcnc;
+        }
+    }
+
+    static SavedSettings readSettings(File file) throws IOException {
+        if (!file.equals(file.getCanonicalFile())) return new SavedSettings(0,false);
         long size=file.length();
-        if (size == 0 || size > 4096 || !file.isFile()) return 0;
+        if (size == 0 || size > 4096 || !file.isFile()) return new SavedSettings(0,false);
         byte[] bytes=new byte[(int)size];
         try (DataInputStream stream=new DataInputStream(new FileInputStream(file))) {
             stream.readFully(bytes);
-            if (stream.read() != -1) return 0;
+            if (stream.read() != -1) return new SavedSettings(0,false);
         }
         int view=CLUSTER, resolution=HD, guidance=CLEAN;
+        boolean share=false;
         HashSet<String> seen=new HashSet<>();
         for (String line : new String(bytes,"UTF-8").split("\\r?\\n")) {
             if (line.isEmpty() || line.startsWith("#")) continue;
             int separator=line.indexOf('=');
-            if (separator <= 0 || !seen.add(line.substring(0,separator))) return 0;
+            if (separator <= 0 || !seen.add(line.substring(0,separator))) return new SavedSettings(0,false);
             switch (line) {
                 case "map-content=map":
                 case "map-content=card":
@@ -253,16 +264,19 @@ public final class AaSession {
                 case "aa-guidance=clean":
                 case "aa-protocol=standard":
                 case "aa-protocol=extended": break; // Ignore old trial preferences; keep the factory protocol.
-                case "aa-view=off": return 0;
+                case "ccnc-map=off": break;
+                case "ccnc-map=on": share=true; break;
+                case "aa-view=off": view=0; break;
                 case "aa-view=map": view=MAP; break;
                 case "aa-view=card": view=CARD; break;
                 case "aa-resolution=480p": resolution=0; break;
                 case "aa-guidance=standard": guidance=0; break;
-                default: return 0;
+                default: return new SavedSettings(0,false);
             }
         }
-        if (seen.isEmpty()) return 0;
-        return view | resolution | (view == CLUSTER ? guidance : 0);
+        if (seen.isEmpty()) return new SavedSettings(0,false);
+        int profile = view == 0 ? 0 : view | resolution | (view == CLUSTER ? guidance : 0);
+        return new SavedSettings(profile, share);
     }
 
     private static boolean exactReceiver() throws IOException, NoSuchAlgorithmException {

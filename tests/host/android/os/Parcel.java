@@ -14,6 +14,13 @@ public final class Parcel {
     }
     public void writeInt(int value) { values.add(value); }
     public int readInt() { return (Integer) values.get(position++); }
+    public int dataAvail() { return (values.size() - position) * 4; }
+    public void writeNoException() { writeInt(0); }
+    public void writeException(Exception failure) {
+        if (!(failure instanceof SecurityException)) throw new AssertionError("Unsupported test exception");
+        writeInt(-1);
+        values.add(failure.getMessage());
+    }
     public void writeStrongBinder(IBinder value) { values.add(value); }
     public IBinder readStrongBinder() { return (IBinder) values.get(position++); }
     public void writeValue(Object value) { values.add(value); }

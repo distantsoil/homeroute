@@ -5,11 +5,17 @@ import android.app.KeyguardManager;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.PowerManager;
 
 // Only the live bootstrap test installs a receiver. No platform or process simulation elsewhere.
 public class Context {
     public static final String CAR = "com.daudio.app.dipo", AA = "com.google.android.projection.sink";
+    public static final int BIND_AUTO_CREATE = 1;
+    public static ServiceConnection mapConnection;
+    public static ComponentName mapComponent;
+    public static int mapBinds, mapUnbinds;
+    public static boolean bindRefuses, bindDenies;
     public static final PackageManager pm = new PackageManager();
     public static final ActivityManager tasks = new ActivityManager();
     public static final KeyguardManager keyguard = new KeyguardManager();
@@ -30,6 +36,19 @@ public class Context {
         provider = this;
         endpoint = receiver;
         return null;
+    }
+    public boolean bindService(Intent intent, ServiceConnection connection, int flags) {
+        assert flags == BIND_AUTO_CREATE && mapConnection == null;
+        mapComponent = intent.getComponent();
+        mapConnection = connection;
+        mapBinds++;
+        if (bindDenies) throw new SecurityException("Synthetic bind denial after dispatch registration");
+        return !bindRefuses;
+    }
+    public void unbindService(ServiceConnection connection) {
+        assert mapConnection == connection;
+        mapUnbinds++;
+        mapConnection = null;
     }
     public void sendOrderedBroadcast(Intent intent, String permission, BroadcastReceiver result,
                                     Handler ui, int code, String data, Bundle initial) {

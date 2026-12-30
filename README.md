@@ -1,6 +1,6 @@
 # HomeRoute
 
-**HomeRoute 1.2.1** shows wired and wireless CarPlay and Android Auto maps on Gen5W Home. It adds an experimental [launcher SDK](https://github.com/distantsoil/homeroute/wiki/Launcher-SDK) for developers. Tap the mini-map to open the connected phone’s projection app. Disconnect the phone to return to the built-in map.
+**HomeRoute 1.2.2** shows wired and wireless CarPlay and Android Auto maps on Gen5W Home. It also supports the [ccNC Home Map widget](#ccnc-home). On factory Home, tap the mini-map to open the connected phone’s projection app. Disconnect the phone to return to the built-in map.
 
 <p align="center">
   <a href="social-preview.png"><img src="assets/social/homeroute-readme-banner.png" alt="HomeRoute: a CarPlay map on the Gen5W Home screen. View the social preview." width="100%"></a>
@@ -29,7 +29,7 @@
 
 HomeRoute is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package. The phone sends a separate view for the factory Home screen. HomeRoute doesn’t crop the main projection display or draw directions on the car’s own map.
 
-Check [compatibility](#compatibility) before installing [homeroute-1.2.1.zip](https://github.com/distantsoil/homeroute/releases/tag/v1.2.1). GitHub’s **Download ZIP** contains source code, not an installer.
+Check [compatibility](#compatibility) before installing [homeroute-1.2.2.zip](https://github.com/distantsoil/homeroute/releases/tag/v1.2.2). GitHub’s **Download ZIP** contains source code, not an installer.
 
 ## Home screen
 
@@ -42,6 +42,14 @@ Check [compatibility](#compatibility) before installing [homeroute-1.2.1.zip](ht
 ![Kia EV6 Home screen showing Google Maps through CarPlay with HomeRoute](assets/home-google-maps-redacted.png)
 
 Both screenshots are from a US Kia EV6. Location and route details are obscured for privacy.
+
+## ccNC Home
+
+Map sharing is **on by default** for a compatible, verified ccNC Home launcher. The picture may show your location and route. To disable it, open **NEMESIS Manager → My Packages → HomeRoute → Settings → Share map with ccNC Home**, choose **Off** and reconnect the phone.
+
+To display the map in ccNC 2.1.2.2, swipe left from the Welcome screen to the app grid. Long-press an app icon and choose **Add Widget → Map → Done**. The Map widget spans two columns. The Welcome screen's Left Card and Right Card selectors have different choices.
+
+The inspected ccNC 2.1.2.2 build selects the phone map for CarPlay. When it detects Android Auto alone, it shows the fallback. See [compatibility and setup](docs/ccnc-maphost.md).
 
 ## Android Auto settings
 
@@ -94,13 +102,15 @@ These results apply only to the tested receiver build. Original screenshots and 
 
 ## For developers
 
-Download `homeroute-sdk-1.2.1.zip` from [GitHub Releases](https://github.com/distantsoil/homeroute/releases/tag/v1.2.1). The developer kit contains a Java library, source, a simulator and an example app. Only `homeroute-1.2.1.zip` is a NEMESIS installer.
+ccNC Home uses [MapHost v1](docs/ccnc-maphost.md). Other launchers can use the [HomeRoute launcher SDK](sdk/README.md).
 
-Start with the [launcher guide](https://github.com/distantsoil/homeroute/wiki/Launcher-SDK), [SDK reference](sdk/README.md) and [two-app example](sdk/example/BUILD.md). A compatible default Home activity can request a live surface using `connectLive()`. Third-party live display is experimental. It requires native launcher support and has yet to be verified with ccNC.
+Download `homeroute-sdk-1.2.2.zip` from [GitHub Releases](https://github.com/distantsoil/homeroute/releases/tag/v1.2.2). The developer kit contains a Java library, source, a simulator and an example app. Only `homeroute-1.2.2.zip` is a NEMESIS installer.
+
+Start with the [launcher guide](https://github.com/distantsoil/homeroute/wiki/Launcher-SDK), [SDK reference](sdk/README.md) and [two-app example](sdk/example/BUILD.md). A compatible default Home activity can request a live surface using `connectLive()`. Third-party live display is experimental. The launcher must supply a native view and manage its visibility.
 
 ## Local build
 
-For 1.2.1 the [Java refresh builder](tools/rebuild_java.py) checks the exact 1.2.0 installer, preserves the native payload, and rebuilds only the added receiver classes and package metadata. Changes to native code or OEM hooks require the full build below. The [release script](tools/release.sh) pins the installer digest, tools and dependencies. The SDK sample apps use a fresh development certificate for each build. Install both together on a fresh emulator.
+For 1.2.2 the [Java refresh builder](tools/rebuild_java.py) checks the exact 1.2.1 installer, preserves the native payload, and rebuilds only the added receiver classes and package metadata. Changes to native code or OEM hooks require the full build below. The 1.2.1-only [release script](tools/release.sh) pins the installer digest, tools and dependencies. The SDK sample apps use a fresh development certificate for each build. Install both together on a fresh emulator.
 
 The Windows build uses sibling checkouts of [hmg_nemesis](https://github.com/xwtk/hmg_nemesis) for Porter and packaging, and [projection.carplay-aa](https://github.com/xwtk/projection.carplay-aa) for `native/livepatch/strip_gnu_dynamic.py`. Neither checkout is modified.
 
@@ -114,7 +124,7 @@ python tools/build.py --stock <decoded-system> --sdk <Android-SDK> --receiver .l
 
 The decoder build also needs Git Bash, GNU Make (`HOMEROUTE_MAKE` can select its executable) and the [FFmpeg 6.1.7 source archive](https://ffmpeg.org/releases/ffmpeg-6.1.7.tar.xz) at `.local/ffmpeg-6.1.7.tar.xz` or supplied with `--ffmpeg-archive`. The builder checks the pinned archive hash before extracting it.
 
-The output is `dist/homeroute-1.2.1.zip`. The install ZIP carries exact-input binary deltas, its own decoder and Porter patches, not full OEM libraries. It includes the matching FFmpeg source and relink kit at `files/codec-notices/ffmpeg-source-and-relink.zip`. Decoder tests use host FFmpeg to generate silent synthetic video. Review video-patent obligations before publication.
+The output is `dist/homeroute-<package-version>.zip`. The install ZIP carries exact-input binary deltas, its own decoder and Porter patches, not full OEM libraries. It includes the matching FFmpeg source and relink kit at `files/codec-notices/ffmpeg-source-and-relink.zip`. Decoder tests use host FFmpeg to generate silent synthetic video. Review video-patent obligations before publication.
 
 Run `HOMEROUTE_PATCH_SHELL=mksh python3 tests/test_scripts.py -k patch_wrapper` on Linux to check receiver selection with Android-style shell patterns. Bash alone does not catch the 1.0.5 parsing bug.
 

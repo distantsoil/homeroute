@@ -29,14 +29,28 @@ class LiveCoordinatorTests(unittest.TestCase):
             fixtures += sorted((ROOT / 'tests/live').rglob('*.java'))
             fixtures += sorted((ROOT / 'sdk/tests/android/graphics').glob('*.java'))
             fixtures += [ROOT / 'sdk/tests/android/view/View.java', ROOT / 'sdk/tests/LiveClientTest.java',
-                         ROOT / 'tests/LiveBootstrapTest.java', ROOT / 'tests/LiveAdmissionTest.java', ROOT / 'tests/LiveHandoffTest.java']
+                         ROOT / 'tests/LiveBootstrapTest.java', ROOT / 'tests/LiveAdmissionTest.java',
+                         ROOT / 'tests/LiveHandoffTest.java', ROOT / 'tests/MapHostLinkTest.java']
             cp = os.pathsep.join(map(str, (classes, android)))
             subprocess.run(compiler + ['-cp', cp, '-d', str(host), *map(str, fixtures),
                                        str(ROOT / 'tests/LiveCoordinatorTest.java')],
                            check=True, timeout=30)
-            for name in ('LiveCoordinatorTest', 'LiveHandoffTest', 'LiveAdmissionTest'):
+            for name in ('LiveCoordinatorTest', 'LiveHandoffTest', 'LiveAdmissionTest', 'MapHostLinkTest'):
                 subprocess.run([jdk_tool('java'), '-ea', '-cp', str(host) + os.pathsep + cp,
                                 'ev.homeroutes.' + name], check=True, timeout=10)
             for source in ('cp', 'aa'):
                 subprocess.run([jdk_tool('java'), '-ea', '-cp', str(host) + os.pathsep + cp,
                                 'ev.homeroutes.LiveBootstrapTest', source], check=True, timeout=10)
+            bootstrap = root / 'mapbootstrap'
+            bootstrap.mkdir()
+            bootstrap_cp = str(host) + os.pathsep + cp
+            subprocess.run(compiler + ['-cp', bootstrap_cp, '-d', str(bootstrap),
+                           *map(str, sorted((ROOT / 'tests/mapbootstrap').glob('*.java')))],
+                           check=True, timeout=30)
+            for source in ('cp', 'aa'):
+                subprocess.run([jdk_tool('java'), '-ea', '-cp', str(bootstrap) + os.pathsep + bootstrap_cp,
+                                'ev.homeroutes.MapHostBootstrapTest', source], check=True, timeout=10)
+            for scenario in ('reconnect', 'refuses', 'denies', 'foreground-bind', 'foreground-offer'):
+                with self.subTest(scenario=scenario):
+                    subprocess.run([jdk_tool('java'), '-ea', '-cp', str(bootstrap) + os.pathsep + bootstrap_cp,
+                                    'ev.homeroutes.MapHostBootstrapTest', 'cp', scenario], check=True, timeout=10)
