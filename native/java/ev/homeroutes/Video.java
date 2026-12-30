@@ -38,7 +38,11 @@ final class Video {
     private EGLContext context;
     private EGLConfig config;
     private EGLSurface pbuffer, window;
+    private boolean factoryRetirementUnknown;
     private Surface target, decoderSurface;
+    private EGLSurface liveWindow;
+    private Surface liveTarget;
+    private int liveWidth, liveHeight;
     private SurfaceTexture frames;
     private long decoder;
     private ByteBuffer annexB, configuration;
@@ -147,13 +151,16 @@ final class Video {
                 if (!contextLost && program != 0 && context != null && pbuffer != null
                         && EGL14.eglMakeCurrent(display,pbuffer,pbuffer,context))
                     GLES20.glDeleteProgram(program);
-                EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);
-                if (window != null && window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,window);
+                boolean unbound=EGL14.eglMakeCurrent(display,
+                    EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);
+                if (!unbound && window != null) factoryRetirementUnknown=true;
+                destroyFactoryWindow();
                 if (pbuffer != null && pbuffer != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,pbuffer);
                 if (context != null && context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display,context);
                 EGL14.eglReleaseThread();
             } catch (RuntimeException | LinkageError e) { Bridge.failure("GL release",e); }
         }
+        if (window != null && window != EGL14.EGL_NO_SURFACE) factoryRetirementUnknown=true;
         context=null; config=null; pbuffer=null; window=null; program=0;
     }
 
@@ -214,20 +221,24 @@ final class Video {
         // A vanished Home window must not discard the phone decoder's reference frames.
         Bridge.visible(target,decoderSession,false);
         current(pbuffer);
-        if (window != null) { EGL14.eglDestroySurface(display,window); window=null; }
+        destroyFactoryWindow();
         Bridge.startupFailure(failureStage,failure);
         renderStatus("waiting-target");
         if (retryWindow) Bridge.requestReplacement(target);
     }
 
     void target(final Surface surface, final int w, final int h) {
+        target(surface,w,h,null);
+    }
+
+    void target(final Surface surface, final int w, final int h, final Runnable retired) {
         gl.post(new Runnable() { public void run() {
             failureStage="Home surface";
             Surface previous=target;
             target=surface; targetWidth=w; targetHeight=h;
             try {
                 if (initialized) current(pbuffer);
-                if (window != null) { EGL14.eglDestroySurface(display,window); window = null; }
+                destroyFactoryWindow();
                 if (!initialized || surface == null) return;
                 createWindow();
                 if (frameReady) draw();
@@ -236,13 +247,88 @@ final class Video {
                 sessionFailure(Bridge.currentSession(),e);
             } finally {
                 if (previous != null && previous != surface) previous.release();
+                if (retired != null && factoryWindowRetired()) retired.run();
             }
         }});
     }
 
+    private void destroyFactoryWindow() {
+        if (window == null || window == EGL14.EGL_NO_SURFACE) return;
+        boolean destroyed=false;
+        try {
+            destroyed=EGL14.eglDestroySurface(display,window);
+        } finally {
+            // A failed handle can be stale. Never retry it later against a replacement window.
+            if (!destroyed) factoryRetirementUnknown=true;
+        }
+        window=null;
+    }
+
+    private boolean factoryWindowRetired() {
+        return window == null && !factoryRetirementUnknown;
+    }
+
+    boolean checkRenderer(Runnable callback) { return gl.post(callback); }
+
+    boolean attachLiveTarget(final Surface surface, final int w, final int h, final long session) {
+        return gl.post(() -> {
+            if (!Bridge.livePresentable(surface,session)) return;
+            if (!initialized || !factoryWindowRetired() || liveTarget != null) {
+                Bridge.liveTargetFailed(surface,session);
+                return;
+            }
+            liveTarget=surface; liveWidth=w; liveHeight=h;
+            try {
+                liveWindow=EGL14.eglCreateWindowSurface(display,config,surface,new int[]{EGL14.EGL_NONE},0);
+                if (liveWindow == EGL14.EGL_NO_SURFACE) {
+                    liveWindow=null;
+                    liveWindowFailure("Live window allocation",session);
+                } else if (frameReady) {
+                    draw();
+                }
+            } catch (RuntimeException | LinkageError e) {
+                Bridge.liveTargetFailed(surface,session);
+                if (contextLost) {
+                    recoveryPending=true;
+                    sessionFailure(session,e);
+                } else {
+                    Bridge.failure("Live window",e);
+                }
+            }
+        });
+    }
+
+    void retireLiveTarget(final Surface surface, final Runnable retired) {
+        gl.post(() -> {
+            try {
+                if (liveTarget == surface && liveWindow != null) {
+                    if (!EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT))
+                        throw eglFailure("Live window unbind");
+                    if (!EGL14.eglDestroySurface(display,liveWindow)) throw eglFailure("Live window destruction");
+                    liveWindow=null;
+                }
+                surface.release();
+                if (liveTarget == surface) liveTarget=null;
+            } catch (RuntimeException | LinkageError e) {
+                // Keep the target quarantined and withhold acknowledgement without confirmed cleanup.
+                Bridge.failure("Live target retirement",e);
+                return;
+            }
+            retired.run();
+        });
+    }
+
+    private void liveWindowFailure(String stage, long session) {
+        IllegalStateException error=eglFailure(stage);
+        Bridge.liveTargetFailed(liveTarget,session);
+        if (contextLost) throw error;
+        Bridge.startupFailure(failureStage,error);
+        renderStatus("waiting-target");
+    }
+
     private void createWindow() {
         retryWindow=false;
-        if (target == null) return;
+        if (target == null || liveTarget != null) return;
         window=EGL14.eglCreateWindowSurface(display,config,target,new int[]{EGL14.EGL_NONE},0);
         if (window == EGL14.EGL_NO_SURFACE) {
             window=null; windowFailure("Home surface");
@@ -349,6 +435,7 @@ final class Video {
                     aaFocus(ticket,true);
                 }},200);
                 frameReady=false;
+                Bridge.livePictureUnavailable(session);
                 Bridge.visible(target,session,false);
             }
         }});
@@ -529,7 +616,10 @@ final class Video {
             if (frameReady) timestampFlags |= timestamp == lastTimestamp ? 4 : 8;
             lastTimestamp=timestamp;
             if (!frameReady) renderStatus("texture-latched");
-            frameReady=true; draw();
+            frameReady=true;
+            if (calibratedFrame) Bridge.livePictureUnavailable(decoderSession);
+            else Bridge.livePictureLatched(decoderSession,effectiveWidth(),height);
+            draw();
         } catch (RuntimeException | LinkageError e) {
             recoveryPending=true;
             throw e;
@@ -538,17 +628,36 @@ final class Video {
 
     private void draw() {
         if (!frameReady || !Bridge.active(decoderSession)) return;
-        if (window == null || !Bridge.presentable(target,decoderSession)) {
+        boolean live=liveWindow != null;
+        EGLSurface output=live ? liveWindow : window;
+        if (output == null || (live
+                ? calibratedFrame || !Bridge.livePresentable(liveTarget,decoderSession)
+                : !Bridge.presentable(target,decoderSession))) {
             renderStatus("waiting-target");
             return;
         }
-        if (!EGL14.eglMakeCurrent(display,window,window,context)) {
-            windowFailure("Home context"); return;
+        if (!EGL14.eglMakeCurrent(display,output,output,context)) {
+            if (live) liveWindowFailure("Live context",decoderSession);
+            else windowFailure("Home context");
+            return;
         }
-        int viewportWidth=targetWidth, viewportHeight=targetHeight;
-        if (androidAuto && (width==1280 || cropCard)) {
+        int panelWidth=live ? liveWidth : targetWidth, panelHeight=live ? liveHeight : targetHeight;
+        int viewportWidth=panelWidth, viewportHeight=panelHeight;
+        float left=0f, right=1f;
+        if (live) {
+            int visible=effectiveWidth();
+            float scale=Math.min((float)panelWidth/visible,(float)panelHeight/height);
+            viewportWidth=Math.max(1,Math.round(visible*scale));
+            viewportHeight=Math.max(1,Math.round(height*scale));
+            left=cropCard ? 0f : (width-visible)/2f/width;
+            right=left+(float)visible/width;
+            if (viewportWidth != panelWidth || viewportHeight != panelHeight) {
+                GLES20.glClearColor(0,0,0,1);
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+            }
+        } else if (androidAuto && (width==1280 || cropCard)) {
             // Standard HD: the 832 active columns are centered. Clean: exclude the right card column.
-            int visible=width==1280 ? 832 : 512;
+            int visible=effectiveWidth();
             float scale=Math.max((float)targetWidth/visible,(float)targetHeight/height);
             viewportWidth=Math.round(width*scale);
             viewportHeight=Math.round(height*scale);
@@ -560,9 +669,10 @@ final class Video {
             if (viewportWidth != targetWidth || viewportHeight != targetHeight)
                 GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
         }
-        GLES20.glViewport(cropCard ? 0 : (targetWidth-viewportWidth)/2,
-            (targetHeight-viewportHeight)/2,viewportWidth,viewportHeight);
+        GLES20.glViewport(!live && cropCard ? 0 : (panelWidth-viewportWidth)/2,
+            (panelHeight-viewportHeight)/2,viewportWidth,viewportHeight);
         GLES20.glUseProgram(program);
+        vertices.put(2,left).put(6,right).put(10,left).put(14,right);
         vertices.position(0); GLES20.glVertexAttribPointer(p,2,GLES20.GL_FLOAT,false,16,vertices); GLES20.glEnableVertexAttribArray(p);
         vertices.position(2); GLES20.glVertexAttribPointer(uv,2,GLES20.GL_FLOAT,false,16,vertices); GLES20.glEnableVertexAttribArray(uv);
         GLES20.glUniformMatrix4fv(matrix,1,false,transform,0);
@@ -570,8 +680,11 @@ final class Video {
         GLES20.glUniform1i(image,0);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);
         checkGl("GL draw");
-        if (!EGL14.eglSwapBuffers(display,window)) {
-            windowFailure("Home frame swap"); return;
+        if (live && !Bridge.livePresentable(liveTarget,decoderSession)) return;
+        if (!EGL14.eglSwapBuffers(display,output)) {
+            if (live) liveWindowFailure("Live frame swap",decoderSession);
+            else windowFailure("Home frame swap");
+            return;
         }
         if (androidAuto && (++aaSwaps<=16 || aaSwaps%30==0))
             Log.i("HomeRouteAA","AA Home swap="+aaSwaps+" decoded="+aaDecoded);
@@ -581,7 +694,13 @@ final class Video {
             Bridge.status("sys.ehr.java","");
         }
         renderStatus(stage);
-        Bridge.visible(target,decoderSession,true);
+        if (live) Bridge.livePresented(liveTarget,decoderSession);
+        else Bridge.visible(target,decoderSession,true);
+    }
+
+    private int effectiveWidth() {
+        if (androidAuto && width==1280) return 832;
+        return androidAuto && cropCard ? 512 : width;
     }
 
     void stop(final long session) { gl.post(new Runnable() { public void run() {
@@ -601,6 +720,7 @@ final class Video {
         if (calibratedFrame) gl.removeCallbacks(endCalibration);
         calibratedFrame=false;
         frameReady=false; timestampFlags=0; lastTimestamp=0;
+        Bridge.livePictureUnavailable(decoderSession);
         Bridge.visible(target,decoderSession,false);
         if (decoder != 0) {
             try { decoderDestroy(decoder); }

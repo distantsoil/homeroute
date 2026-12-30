@@ -7,6 +7,7 @@ public class Context {
     public static final int MODE_PRIVATE=0;
     public File filesDir;
     public boolean failWrite;
+    public Context getApplicationContext() { return null; }
     public File getFilesDir() { return filesDir; }
     public void sendBroadcast(Intent intent) { throw new AssertionError("Unexpected host broadcast"); }
     public FileOutputStream openFileOutput(String name, int mode) throws FileNotFoundException {

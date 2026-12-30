@@ -1,5 +1,6 @@
 package android.opengl;
 import java.nio.Buffer;
+import java.nio.FloatBuffer;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Iterator;
@@ -11,6 +12,7 @@ public final class GLES20 {
         GL_FLOAT=0x1406, GL_TEXTURE0=0x84c0, GL_TRIANGLE_STRIP=5;
     public static final int GL_NO_ERROR=0, GL_COLOR_BUFFER_BIT=0x4000;
     public static final int[] viewport=new int[4];
+    public static float uvLeft, uvRight;
     public static int colorClears;
     public static int error, latchError, drawError;
     public static int glGetError() {
@@ -73,10 +75,20 @@ public final class GLES20 {
         viewport[0]=x; viewport[1]=y; viewport[2]=w; viewport[3]=h;
     }
     public static void glUseProgram(int program) {}
-    public static void glVertexAttribPointer(int index, int size, int type, boolean normalized, int stride, Buffer data) {}
+    public static void glVertexAttribPointer(int index, int size, int type, boolean normalized, int stride, Buffer data) {
+        if (data.position() == 2) {
+            FloatBuffer coordinates=(FloatBuffer)data;
+            uvLeft=coordinates.get(2); uvRight=coordinates.get(6);
+        }
+    }
     public static void glEnableVertexAttribArray(int index) {}
     public static void glUniformMatrix4fv(int location, int count, boolean transpose, float[] value, int offset) {}
     public static void glActiveTexture(int texture) {}
     public static void glUniform1i(int location, int value) {}
-    public static void glDrawArrays(int mode, int first, int count) { error=drawError; }
+    public static Runnable duringDraw;
+    public static void glDrawArrays(int mode, int first, int count) {
+        Runnable action=duringDraw; duringDraw=null;
+        if (action != null) action.run();
+        error=drawError;
+    }
 }

@@ -3,7 +3,9 @@ package android.os;
 public final class Handler {
     private final Looper looper;
     public Handler(Looper looper) { this.looper = looper; }
+    public boolean rejecting;
     public boolean post(Runnable work) {
+        if (rejecting) return false;
         synchronized (looper.queue) {
             looper.queue.addLast(work); looper.queue.notifyAll(); return true;
         }

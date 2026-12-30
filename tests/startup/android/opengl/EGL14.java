@@ -16,8 +16,9 @@ public final class EGL14 {
     // API19 AOSP EGL display references include an existing primary renderer.
     public static int displayReferences=1;
     public static int createError, bindError, swapError, pbufferError, contextError, pbufferCreateError;
+    public static int destroyError;
     public static boolean rejectInitialize;
-    public static Runnable duringSwap;
+    public static Runnable duringSwap, duringUnbind;
     public static final Set<EGLContext> contexts=new HashSet<EGLContext>();
     public static final Set<EGLContext> lost=new HashSet<EGLContext>();
     public static final Set<EGLSurface> surfaces=new HashSet<EGLSurface>();
@@ -63,7 +64,12 @@ public final class EGL14 {
         EGLSurface surface=new EGLSurface(); surfaces.add(surface); return surface;
     }
     public static boolean eglMakeCurrent(EGLDisplay d, EGLSurface draw, EGLSurface read, EGLContext c) {
-        if (c == EGL_NO_CONTEXT) { current=null; return true; }
+        if (c == EGL_NO_CONTEXT) {
+            Runnable action=duringUnbind; duringUnbind=null;
+            if (action != null) action.run();
+            current=null;
+            return true;
+        }
         if (!contexts.contains(c)) throw new AssertionError("Bound unknown or destroyed context");
         if (lost.contains(c)) return fail(EGL_CONTEXT_LOST,c);
         if (draw == pbuffer && pbufferError != 0) {
@@ -76,6 +82,7 @@ public final class EGL14 {
         current=c; return true;
     }
     public static boolean eglDestroySurface(EGLDisplay d, EGLSurface s) {
+        if (destroyError != 0) { int value=destroyError; destroyError=0; return fail(value,current); }
         if (!surfaces.remove(s)) throw new AssertionError("Destroyed unknown surface");
         destroyedSurfaces++; return true;
     }

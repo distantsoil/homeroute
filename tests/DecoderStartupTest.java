@@ -3,10 +3,12 @@ package ev.homeroutes;
 import android.content.Context;
 import android.graphics.SurfaceTexture;
 import android.opengl.EGL14;
+import android.opengl.EGLSurface;
 import android.opengl.GLES20;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.Parcel;
 import android.os.ServiceManager;
 import android.os.SystemProperties;
@@ -94,14 +96,18 @@ public final class DecoderStartupTest {
         }
     }
     private Surface register(Owner owner, int serial) throws Exception {
-        Surface surface=new Surface(); Parcel data=Parcel.obtain();
+        Surface surface=new Surface();
+        check(register(owner,serial,surface),"Surface registration rejected");
+        return surface;
+    }
+    private boolean register(Owner owner, int serial, Surface surface) throws Exception {
+        Parcel data=Parcel.obtain();
         try {
             data.writeInterfaceToken(HomeSurface.TOKEN); data.writeInt(serial); data.writeStrongBinder(owner);
             data.writeInt(800); data.writeInt(480); data.writeInt(1); surface.writeToParcel(data,0);
             IBinder service=(IBinder)get(Bridge.class,null,"service");
-            check(service.transact(1,data,null,0),"Surface registration rejected");
+            return service.transact(1,data,null,0);
         } finally { data.recycle(); }
-        return surface;
     }
     private void unavailable(boolean linkage) throws Exception {
         set(Bridge.class,null,"loaded",true);
@@ -457,12 +463,16 @@ public final class DecoderStartupTest {
     }
 
     private void detach(Owner owner) throws Exception {
+        requestFactoryDetach(owner);
+        gl.runAll();
+    }
+
+    private void requestFactoryDetach(Owner owner) throws Exception {
         Parcel data=Parcel.obtain();
         try {
             data.writeInterfaceToken(HomeSurface.TOKEN); data.writeStrongBinder(owner);
             check(((IBinder)get(Bridge.class,null,"service")).transact(2,data,null,0),"Detach rejected");
         } finally { data.recycle(); }
-        gl.runAll();
     }
 
     private void contextBeforePacket() throws Exception {
@@ -833,7 +843,291 @@ public final class DecoderStartupTest {
         }
     }
 
+    private static final class LiveEvents implements Bridge.LiveListener {
+        final Handler callbacks=new Handler(Looper.getMainLooper());
+        final List<String> events=new ArrayList<String>();
+
+        @Override public void onPictureReady(long session, boolean aa, int width, int height) {
+            events.add("ready:"+session+":"+aa+":"+width+"x"+height);
+        }
+        @Override public void onPictureUnavailable(long session, boolean aa) {
+            events.add("unavailable:"+session+":"+aa);
+        }
+        @Override public void onPresented(long session, long grant) {
+            events.add("presented:"+session+":"+grant);
+        }
+        @Override public void onRetired(long session, long grant) {
+            events.add("retired:"+session+":"+grant);
+        }
+        void expect(String... expected) {
+            callbacks.runAll();
+            check(events.equals(Arrays.asList(expected)), "Wrong live events: "+events);
+            events.clear();
+        }
+    }
+
+    private void liveCarPlay() throws Exception {
+        set(Bridge.class,null,"loaded",true);
+        initialize();
+        long session=start();
+        LiveEvents initial=new LiveEvents();
+        Bridge.LiveReceiver first=Bridge.openLiveReceiver(initial.callbacks,initial);
+        check(first != null && Bridge.openLiveReceiver(initial.callbacks,initial) == null,
+            "Receiver admitted competing live listeners");
+        Surface premature=new Surface();
+        check(!first.attach(session,1,premature,480,415) && !premature.released,
+            "Grant acquired or released a target without a current picture");
+        DecoderFixture.results.add(0); DecoderFixture.results.add(2);
+        check(send(session,true,624,540) == 0,"Calibration frame rejected");
+        initial.expect();
+        check(!first.attach(session,1,premature,480,415) && !premature.released,
+            "Calibration qualified for live output");
+        premature.release();
+        DecoderFixture.results.add(1);
+        check(send(session,false,624,540) == 0,"Real picture rejected");
+        first.close();
+        initial.expect();
+
+        LiveEvents events=new LiveEvents();
+        Bridge.LiveReceiver receiver=Bridge.openLiveReceiver(events.callbacks,events);
+        events.expect("ready:"+session+":false:624x540");
+        Surface target=new Surface(), spare=new Surface();
+        check(!receiver.attach(session-1,1,spare,480,415) &&
+            !receiver.attach(session,1,spare,1921,415) && !spare.released,
+            "Invalid attach reached the renderer");
+        check(receiver.attach(session,1,target,480,415),"Authorized CarPlay target refused");
+        events.expect();
+        check(!receiver.attach(session,2,spare,480,415) && !target.released,
+            "Authorized grant was replaced without retirement");
+        gl.runAll();
+        events.expect("presented:"+session+":1");
+        check(EGL14.swaps == 1 && Arrays.equals(GLES20.viewport,new int[]{0,0,480,415}),
+            "CarPlay did not swap an aspect-fitted cached frame");
+        receiver.revoke(session,2);
+        DecoderFixture.results.add(1);
+        check(send(session,false,624,540) == 0,"Current CarPlay frame rejected");
+        check(EGL14.swaps == 2,"A stale revoke affected the current grant");
+        events.expect();
+
+        int destroyed=EGL14.destroyedSurfaces;
+        GLES20.duringDraw=() -> receiver.revoke(session,1);
+        DecoderFixture.results.add(1);
+        check(send(session,false,624,540) == 0,"Revocation stopped the decoder");
+        check(EGL14.swaps == 2 && !target.released,"Revoked grant swapped or acknowledged before GL cleanup");
+        events.expect();
+        check(!receiver.attach(session,2,spare,480,415),"New grant accepted while retirement was pending");
+        gl.runAll();
+        check(target.released && EGL14.destroyedSurfaces == destroyed+1 && DecoderFixture.live.size() == 1,
+            "Retirement did not release both outputs or disturbed offscreen decode");
+        events.expect("retired:"+session+":1");
+        check(!receiver.attach(session,1,spare,480,415),"Retired grant was replayed");
+
+        check(receiver.attach(session,2,spare,480,415),"Retired output did not allow a fresh grant");
+        Bridge.stopped(session);
+        events.expect("unavailable:"+session+":false");
+        gl.runAll();
+        check(spare.released && EGL14.swaps == 2 && DecoderFixture.live.isEmpty(),
+            "A queued target survived session end or published cached pixels");
+        events.expect("retired:"+session+":2");
+        receiver.close();
+    }
+
+    private void liveFactoryConflict() throws Exception {
+        set(Bridge.class,null,"loaded",true); initialize();
+        long session=start();
+        DecoderFixture.results.add(0); DecoderFixture.results.add(1);
+        check(send(session,true) == 0,"Initial ready picture failed");
+        LiveEvents events=new LiveEvents();
+        Bridge.LiveReceiver receiver=Bridge.openLiveReceiver(events.callbacks,events);
+        events.expect("ready:"+session+":false:800x480");
+        Surface custom=new Surface();
+        check(receiver.attach(session,10,custom,800,480),"Custom grant was refused");
+        gl.runAll();
+        Owner factory=new Owner();
+        Surface denied=new Surface();
+        Binder.callingUid=12345;
+        try {
+            check(!register(factory,102,denied) && !denied.released && !custom.released,
+                "Non-system caller altered the private factory bridge");
+        } finally {
+            Binder.callingUid=1000;
+            denied.release();
+        }
+        Surface builtin=register(factory,103);
+        events.expect("unavailable:"+session+":false");
+        gl.runAll();
+        check(custom.released && !builtin.released && EGL14.surfaces.size() == 2,
+            "Factory request did not retire the custom target first");
+        factory.expect("103:true");
+        events.expect("retired:"+session+":10");
+        Surface other=new Surface();
+        check(!receiver.attach(session,11,other,800,480) && !other.released,
+            "Custom output displaced the factory owner");
+        requestFactoryDetach(factory);
+        events.expect();
+        check(!receiver.attach(session,11,other,800,480),"Queued factory detach allowed custom output");
+        gl.runAll();
+        events.expect("ready:"+session+":false:800x480");
+        check(receiver.attach(session,11,other,800,480),"Factory release did not allow custom output");
+        receiver.close();
+        gl.runAll();
+        check(other.released,"Close retained the custom target");
+        events.expect("retired:"+session+":11");
+    }
+
+    private void liveFactoryRetirementFailure(String failurePath) throws Exception {
+        set(Bridge.class,null,"loaded",true); initialize();
+        long session=start();
+        Owner factory=new Owner();
+        Surface factoryTarget=register(factory,105); gl.runAll();
+        DecoderFixture.results.add(0); DecoderFixture.results.add(1);
+        check(send(session,true) == 0,"Factory startup frame failed");
+        EGLSurface oldWindow=(EGLSurface)get(Video.class,video,"window");
+        LiveEvents events=new LiveEvents();
+        Bridge.LiveReceiver receiver=Bridge.openLiveReceiver(events.callbacks,events);
+        events.expect();
+
+        boolean contextLost="context".equals(failurePath) || "release-exception".equals(failurePath);
+        if (!"detach".equals(failurePath)) {
+            EGL14.swapError=contextLost ? EGL14.EGL_CONTEXT_LOST : EGL14.EGL_BAD_SURFACE;
+            if ("release-exception".equals(failurePath)) {
+                EGL14.duringUnbind=() -> { throw new IllegalStateException("Synthetic EGL unbind exception"); };
+            } else EGL14.destroyError=EGL14.EGL_BAD_SURFACE;
+            DecoderFixture.results.add(1);
+            send(session,false);
+            check(EGL14.surfaces.contains(oldWindow),"Fault failed to retain the unconfirmed window");
+        }
+        requestFactoryDetach(factory);
+        if ("detach".equals(failurePath)) EGL14.destroyError=EGL14.EGL_BAD_SURFACE;
+        gl.runAll();
+        check(factoryTarget.released && EGL14.surfaces.contains(oldWindow),
+            "Failed factory destroy did not leave the old window unconfirmed");
+        if (contextLost) {
+            session=start();
+            DecoderFixture.results.add(0); DecoderFixture.results.add(1);
+            check(send(session,true) == 0,"CarPlay could not decode after graphics reconstruction");
+        }
+        Surface custom=new Surface();
+        int swaps=EGL14.swaps;
+        check(!receiver.attach(session,1,custom,800,480) && !custom.released,
+            "Custom grant accepted with factory teardown unconfirmed");
+        events.expect();
+        check(EGL14.swaps == swaps,"Custom renderer swapped despite unconfirmed factory release");
+
+        register(factory,106); gl.runAll();
+        detach(factory);
+        factory.expect("105:true","105:false","106:true","106:false");
+        check(EGL14.surfaces.contains(oldWindow) && EGL14.swaps == swaps+1,
+            "A later factory lifecycle retried a stale handle or lost factory rendering");
+        check(!receiver.attach(session,1,custom,800,480) && !custom.released,
+            "A clean release of a new factory window hid an earlier unconfirmed teardown");
+        events.expect();
+        custom.release();
+        receiver.close();
+    }
+
+    private void liveSwapRace() throws Exception {
+        set(Bridge.class,null,"loaded",true); initialize();
+        long session=start();
+        DecoderFixture.results.add(0); DecoderFixture.results.add(1);
+        check(send(session,true) == 0,"Initial ready picture failed");
+        LiveEvents events=new LiveEvents();
+        Bridge.LiveReceiver receiver=Bridge.openLiveReceiver(events.callbacks,events);
+        events.expect("ready:"+session+":false:800x480");
+        Surface inFlight=new Surface();
+        check(receiver.attach(session,25,inFlight,800,480),"First surface refused");
+        EGL14.duringSwap=() -> receiver.revoke(session,25);
+        gl.take().run();
+        check(EGL14.swaps == 1 && !inFlight.released,"In-flight call did not complete before retirement");
+        events.expect();
+        gl.runAll();
+        events.expect("retired:"+session+":25");
+
+        Surface queued=new Surface();
+        check(receiver.attach(session,26,queued,800,480),"Second surface refused");
+        gl.runAll();
+        check(EGL14.swaps == 2,"Current output did not swap");
+        receiver.revoke(session,26); // Invalidate before the listener queue is drained.
+        events.expect();
+        gl.runAll();
+        events.expect("retired:"+session+":26");
+        check(inFlight.released && queued.released,"Retired outputs survived the presentation race");
+    }
+
+    private void liveWindowFailure(boolean retirementFails) throws Exception {
+        set(Bridge.class,null,"loaded",true); initialize();
+        long session=start();
+        DecoderFixture.results.add(0); DecoderFixture.results.add(1);
+        check(send(session,true) == 0,"Initial ready picture failed");
+        LiveEvents events=new LiveEvents();
+        Bridge.LiveReceiver receiver=Bridge.openLiveReceiver(events.callbacks,events);
+        events.expect("ready:"+session+":false:800x480");
+        Surface target=new Surface();
+        if (!retirementFails) EGL14.swapError=EGL14.EGL_BAD_SURFACE;
+        check(receiver.attach(session,15,target,800,480),"Custom grant was refused");
+        gl.runAll();
+        if (retirementFails) {
+            events.expect("presented:"+session+":15");
+            EGL14.destroyError=EGL14.EGL_BAD_SURFACE;
+            receiver.revoke(session,15);
+            gl.runAll();
+            events.expect();
+            Surface spare=new Surface();
+            check(!receiver.attach(session,16,spare,800,480) && !spare.released,
+                "Failed destruction acknowledged retirement or enabled another target");
+            Owner factory=new Owner(); register(factory,104); gl.runAll();
+            factory.expect();
+            check(EGL14.surfaces.size() == 2 && EGL14.swaps == 1,
+                "Factory created a second window after unconfirmed custom teardown");
+            spare.release();
+        } else {
+            events.expect("unavailable:"+session+":false","retired:"+session+":15");
+            check(target.released && EGL14.swaps == 0 && DecoderFixture.live.size() == 1,
+                "Failed custom swap presented, leaked the target or stopped decoding");
+        }
+    }
+
+    private static void liveAndroidAuto() throws Exception {
+        Context context=new Context();
+        Bridge.bootAa(context);
+        Video video=(Video)get(Bridge.class,null,"video");
+        Handler gl=(Handler)get(Video.class,video,"gl");
+        gl.runAll();
+        check(Bridge.bootAa(context),"AA did not initialize");
+        LiveEvents events=new LiveEvents();
+        Bridge.LiveReceiver receiver=Bridge.openLiveReceiver(events.callbacks,events);
+        int ticket=100;
+        long grant=20;
+        for (int[] format : new int[][]{{0,800,480,0,1000},{8,512,480,0,640},
+                                        {4,832,720,175,825},{12,832,720,0,650}}) {
+            Bridge.aaOptions(format[0]);
+            Bridge.aaStarted();
+            long session=Bridge.currentSession();
+            Bridge.aaConfig(ByteBuffer.wrap(CSD));
+            DecoderFixture.results.add(1);
+            check(Bridge.aaFrame(ByteBuffer.wrap(new byte[]{0,0,1,0x65,0x22}),ticket++),"AA refused a picture");
+            gl.runAll();
+            events.expect("ready:"+session+":true:"+format[1]+"x"+format[2]);
+            Surface target=new Surface();
+            check(receiver.attach(session,grant,target,format[1],format[2]),"AA refused its custom target");
+            gl.runAll();
+            check(Arrays.equals(GLES20.viewport,new int[]{0,0,format[1],format[2]}),"AA custom target recropped the effective picture");
+            check(Math.abs(GLES20.uvLeft-format[3]/1000f)<0.00001f &&
+                Math.abs(GLES20.uvRight-format[4]/1000f)<0.00001f,
+                "Custom picture did not keep the right AA columns");
+            events.expect("presented:"+session+":"+grant);
+            Bridge.aaStopped();
+            events.expect("unavailable:"+session+":true");
+            check(!target.released,"AA acknowledged stop synchronously");
+            gl.runAll();
+            check(target.released && DecoderFixture.live.isEmpty(),"AA stop retained the live grant");
+            events.expect("retired:"+session+":"+grant++);
+        }
+        receiver.close();
+    }
+
     public static void main(String[] args) throws Exception {
+        if ("live-aa".equals(args[0])) { liveAndroidAuto(); return; }
         if ("aa".equals(args[0])) { androidAuto(false); return; }
         if ("aa-new-config".equals(args[0])) { androidAuto(true); return; }
         if ("aa-memory".equals(args[0])) {
@@ -877,6 +1171,12 @@ public final class DecoderStartupTest {
             case "partial-context": test.partialGraphics("context"); break;
             case "partial-pbuffer": test.partialGraphics("pbuffer"); break;
             case "partial-program": test.partialGraphics("program"); break;
+            case "live-cp": test.liveCarPlay(); break;
+            case "live-factory": test.liveFactoryConflict(); break;
+            case "live-factory-retire-failure": test.liveFactoryRetirementFailure(args[1]); break;
+            case "live-swap-race": test.liveSwapRace(); break;
+            case "live-swap-failure": test.liveWindowFailure(false); break;
+            case "live-retire-failure": test.liveWindowFailure(true); break;
             case "window":
                 test.windowFailure(args[1],Integer.decode(args[2]),args.length > 3); break;
             default: throw new AssertionError(args[0]);

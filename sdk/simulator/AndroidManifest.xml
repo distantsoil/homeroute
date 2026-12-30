@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="ev.homeroute.simulator" android:versionCode="1" android:versionName="1.0-preview">
+    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="28" />
+    <permission android:name="ev.homeroute.simulator.BIND" android:protectionLevel="signature" />
+    <application android:allowBackup="false" android:label="HomeRoute Simulator">
+        <service android:name="ev.homeroute.sdk.SimulatorService"
+            android:permission="ev.homeroute.simulator.BIND" android:exported="true" />
+    </application>
+</manifest>
