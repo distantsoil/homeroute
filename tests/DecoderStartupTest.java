@@ -804,21 +804,23 @@ public final class DecoderStartupTest {
         check(EGL14.swaps==11 && DecoderFixture.packets.get(10)[4]==0x44 &&
             DecoderFixture.credits.subList(9,11).equals(Arrays.asList(11,12)) && DecoderFixture.focus.isEmpty(),
             "Burst corrupted borrowed input, reordered credits or triggered unnecessary recovery");
-        check(Bridge.aaFrame(ByteBuffer.wrap(delta),20) && Bridge.aaFrame(ByteBuffer.wrap(delta),21),
-            "Spare frame slot was not reusable");
+        for (int i=20;i<28;i++)
+            check(Bridge.aaFrame(ByteBuffer.wrap(delta),i),"Burst during a slow picture broke the reference chain");
         if (configChange) {
             Bridge.aaConfig(ByteBuffer.wrap(config));
-            check(!Bridge.aaFrame(ByteBuffer.wrap(delta),22),"Decoded delta after new config");
+            check(!Bridge.aaFrame(ByteBuffer.wrap(delta),28),"Decoded delta after new config");
         }
-        int loss=configChange ? 23 : 22;
+        int loss=configChange ? 29 : 28;
         check(!Bridge.aaFrame(ByteBuffer.wrap(configChange ? idr : delta),loss),"Overflow overwrote a pending picture");
         gl.runAll(); gl.runDelayed();
+        check(DecoderFixture.credits.subList(11,19).equals(Arrays.asList(20,21,22,23,24,25,26,27)),
+            "Queued burst was reordered or lost a credit");
         check(DecoderFixture.focus.equals(Arrays.asList(loss,-loss)),"Lost reference did not cycle auxiliary focus once");
         check(!Bridge.aaFrame(ByteBuffer.wrap(delta),13),"Broken reference chain decoded after an overrun");
         DecoderFixture.results.add(1);
         check(Bridge.aaFrame(ByteBuffer.wrap(idr),14),"Replacement keyframe refused");
         gl.runAll();
-        check(Arrays.equals(expected,DecoderFixture.packets.get(13)) && DecoderFixture.credits.get(13)==14,
+        check(Arrays.equals(expected,DecoderFixture.packets.get(19)) && DecoderFixture.credits.get(19)==14,
             "AA did not resume on the next IDR with owned config");
         owner.expect("73:true","73:false","73:true");
         check(Bridge.aaFrame(ByteBuffer.wrap(delta),15),"Final frame refused");
@@ -826,7 +828,7 @@ public final class DecoderStartupTest {
         owner.expect("73:true","73:false","73:true","73:false");
         check(!Bridge.aaFrame(ByteBuffer.wrap(idr),16),"Frame accepted after stop");
         gl.runAll();
-        check(DecoderFixture.live.isEmpty() && DecoderFixture.packets.size()==14,"AA decoded a stale callback");
+        check(DecoderFixture.live.isEmpty() && DecoderFixture.packets.size()==20,"AA decoded a stale callback");
         owner.expect("73:true","73:false","73:true","73:false");
         for (int[] mode : new int[][]{{7,-224,0,1280,720},{15,0,0,1280,720},{11,0,-30,1300,780}}) {
             Bridge.aaOptions(mode[0]);
@@ -1135,7 +1137,7 @@ public final class DecoderStartupTest {
             Bridge.bootAa(new Context());
             Video video=(Video)get(Bridge.class,null,"video");
             ((Handler)get(Video.class,video,"gl")).runAll();
-            check(!Bridge.bootAa(new Context()) && get(Video.class,video,"firstAa")==null &&
+            check(!Bridge.bootAa(new Context()) && get(Video.class,video,"aaSlots")==null &&
                 DecoderFixture.live.isEmpty(),"Partial AA allocation retained memory or advertised readiness");
             return;
         }

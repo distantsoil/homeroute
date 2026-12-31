@@ -148,7 +148,7 @@ For wired tests, start `adb logcat -v time HomeRouteAA:I '*:S'` before plugging 
 
 For a logo or frozen map, start guidance on the main display, switch to Home for at least 60 seconds, return to projection, then disconnect. `primary=2` means native focus and `primary=1` projected. Compare `in`, `busy`, `waitIdr`, `queued`, `decoded` and `swaps` at each transition. Decoding can continue without swaps while the map is hidden. A swap can reuse an old picture. At stop compare native `rx`, `valid`, `refused` and ACK counts with the final decoder totals.
 
-Home video has a spare frame slot for bursts. If both slots fill, HomeRoute waits for a keyframe and briefly switches **only the secondary display** out of projection and back to request a fresh picture. Look for `overrun`, `AA recovery focus=2`, `AA recovery focus=1`, then new swaps. Recovery is rate-limited to once per ten seconds.
+Home video queues up to eight frames for bursts. If the queue fills, HomeRoute waits for a keyframe and briefly switches **only the secondary display** out of projection and back to request a fresh picture. Look for `overrun`, `AA recovery focus=2`, `AA recovery focus=1`, then new swaps. `refused` after a focus line means that request was not sent. Recovery is rate-limited to once per ten seconds.
 
 ### CarPlay
 

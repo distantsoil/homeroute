@@ -50,7 +50,7 @@ struct session {
     uint32_t input_offer[0x60 / 4], codec_offer[0x48 / 4];
     bool metadata, active, configured, closing;
     unsigned callbacks, valid, rejected, acks, ack_errors;
-    uint32_t pending, spare, lost, paused;
+    uint32_t done, lost, paused;
     void (*focus)(void *, int, bool);
     int media_session;
 };
@@ -232,9 +232,9 @@ static void return_credit(void) {
 EXPORT JNIEXPORT void JNICALL Java_ev_homeroutes_Video_aaConsumed(JNIEnv *env, jclass type, jint ticket) {
     (void)env; (void)type;
     pthread_mutex_lock(&lock);
-    if (ticket && aux.pending == (uint32_t)ticket) {
-        aux.pending = aux.spare;
-        aux.spare = 0;
+    /* GL completes in ticket order. Repeats and tickets from before MEDIA_START earn nothing. */
+    if (ticket && (uint32_t)ticket - aux.done - 1 < next_ticket - aux.done) {
+        aux.done = (uint32_t)ticket;
         if (aux.active && !aux.closing && byte_at(aux.video, ENDPOINT_OPEN) &&
             word_at(aux.video, MEDIA_SESSION) == (uint32_t)aux.media_session) return_credit();
     }
@@ -249,16 +249,18 @@ EXPORT JNIEXPORT jboolean JNICALL Java_ev_homeroutes_Video_aaFocus(
     pthread_mutex_lock(&lock);
     /* An IDR can overflow after rejected deltas. Accept only this unbroken run of losses. */
     bool lost = aux.lost && token - aux.lost <= next_ticket - aux.lost;
+    /* Stock gives this sink a ProjectionRenderer that never starts. Focus 2 only marks it stopped,
+       as stock shutdown does on every disconnect. */
     bool allowed = token && !aux.closing && aux.video && byte_at(aux.video, ENDPOINT_OPEN) &&
-        !pointer_at(aux.video, 0x30) && (resume ? aux.paused == token :
+        (resume ? aux.paused == token :
             (aux.active && lost && !aux.paused &&
              word_at(aux.video, MEDIA_SESSION) == (uint32_t)aux.media_session));
     if (allowed) {
         aux.paused = resume ? 0 : token;
         aux.lost = 0;
         aux.focus(aux.video, resume ? 1 : 2, true);
-        LOG("AA recovery focus=%d", resume ? 1 : 2);
     }
+    LOG("AA recovery focus=%d%s", resume ? 1 : 2, allowed ? "" : " refused");
     pthread_mutex_unlock(&lock);
     return allowed ? JNI_TRUE : JNI_FALSE;
 }
@@ -291,13 +293,6 @@ static void media_data(void *self, uint64_t timestamp, const void *shared, unsig
         }
         if (queued) {
             aux.lost = 0;
-            /* Two Java slots. A third acceptance proves GL freed the oldest before locking here. */
-            if (aux.spare) {
-                return_credit();
-                aux.pending = aux.spare;
-            }
-            if (aux.pending) aux.spare = next_ticket;
-            else aux.pending = next_ticket;
         } else {
             if (!aux.lost) aux.lost = next_ticket;
             ++aux.rejected;
@@ -312,12 +307,12 @@ static void media_data(void *self, uint64_t timestamp, const void *shared, unsig
 
 static void stop_playback(void) {
     if (aux.active || aux.configured) {
-        LOG("AA auxiliary stopped: rx=%u valid=%u refused=%u ack=%u errors=%u pending=%d",
+        LOG("AA auxiliary stopped: rx=%u valid=%u refused=%u ack=%u errors=%u pending=%u",
             aux.callbacks, aux.valid, aux.rejected, aux.acks, aux.ack_errors,
-            (aux.pending != 0) + (aux.spare != 0));
+            aux.callbacks - aux.acks - aux.ack_errors);
         deliver(aux.stopped, 0, 0);
     }
-    aux.pending = aux.spare = aux.lost = 0;
+    aux.lost = 0;
     aux.callbacks = aux.valid = aux.rejected = aux.acks = aux.ack_errors = 0;
     aux.active = false;
     aux.configured = false;
@@ -328,6 +323,7 @@ static void media_start(void *self, int session) {
     if (!aux.closing && byte_at(self, ENDPOINT_OPEN) && (!aux.active || aux.media_session != session)) {
         if (aux.active) stop_playback();
         aux.media_session = session;
+        aux.done = next_ticket;
         aux.active = true;
         deliver(aux.started, 0, 0);
         LOG("AA auxiliary video started");

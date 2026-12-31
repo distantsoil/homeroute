@@ -43,8 +43,8 @@ class JavaStartupTests(unittest.TestCase):
         fixtures += sorted(startup.rglob('*.java'))
         replacements = {
             'Video': {
-                'spareAa=new AaPacket();':
-                    'if (DecoderFixture.rejectSpare) throw new OutOfMemoryError(); spareAa=new AaPacket();',
+                'aaSlots[i]=new AaPacket();':
+                    '{ if (DecoderFixture.rejectSpare && i>0) throw new OutOfMemoryError(); aaSlots[i]=new AaPacket(); }',
                 'private static native boolean aaFocus(int ticket, boolean resume);':
                     'private static boolean aaFocus(int ticket, boolean resume) { DecoderFixture.focus.add(resume ? -ticket : ticket); return true; }',
                 'private static native void aaConsumed(int ticket);':

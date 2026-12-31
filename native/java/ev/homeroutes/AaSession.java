@@ -146,7 +146,7 @@ public final class AaSession {
                     note("stage","init-refused");
                     return;
                 }
-                // Keep one advertised credit even with a spare buffer for overlapping arrivals.
+                // Keep one advertised credit even with spare buffers for overlapping arrivals.
                 method(sink,"nativeSetMaxUnackedFrames",int.class).invoke(videoCandidate,1);
                 method(sink,"nativeSetCodecType",int.class).invoke(videoCandidate,3);
                 configureVideo(videoCandidate,profile);

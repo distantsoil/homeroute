@@ -57,6 +57,8 @@ class Endpoint(Startup):
                                     (INPUT, self.input_vtable, 15)):
             m.put(obj, table, 0, ROUTER, channel)
         m.put(VIDEO + 0x14, 3, 0xffffffff, 1)
+        # Stock addSupportedConfiguration gives every sink an idle ProjectionRenderer.
+        m.put(VIDEO + 0x30, OBJECT + 0x1660)
         m.put(VIDEO + 0x34, 1)
         m.put(VIDEO + 0x40, OBJECT + 0x1640, OBJECT + 0x1648)
         m.put(OBJECT + 0x1640, 0, OBJECT + 0x1650)
@@ -313,6 +315,13 @@ class Endpoint(Startup):
         self.run(finish, OBJECT, 0x4001, raced)
         check(self.acks == [(VIDEO, 8, 1)] * 4, 'An arrival racing completion lost or doubled a credit')
         self.run(finish, OBJECT, 0x4001, self.tickets[-1])
+        for _ in range(8):
+            self.run(data, VIDEO, 0, 0, 0, shared, 3)
+        check(len(self.acks) == 5, 'Queued burst was credited before it was consumed')
+        for ticket in self.tickets[-8:]:
+            self.run(finish, OBJECT, 0x4001, ticket)
+            self.run(finish, OBJECT, 0x4001, ticket)
+        check(self.acks == [(VIDEO, 8, 1)] * 13, 'Queued burst lost or doubled a credit')
         self.accept_frame = False
         self.run(data, VIDEO, 0, 0, 0, shared, 3)
         loss = self.tickets[-1]
@@ -338,7 +347,7 @@ class Endpoint(Startup):
         self.run(self.elf.symbol('Java_ev_homeroutes_AaSession_nativeClosing'), OBJECT, 0x4001)
         self.run(finish, OBJECT, 0x4001, self.tickets[-1])
         self.run(data, VIDEO, 0, 0, 0, shared, 3)
-        check(len(self.acks) == 8, 'Late callback used the closing router')
+        check(len(self.acks) == 16, 'Late callback used the closing router')
 
     def slots(self):
         return self.machine.words(SLOT_VIDEO, 2)

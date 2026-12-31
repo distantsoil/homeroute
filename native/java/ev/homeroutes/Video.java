@@ -20,13 +20,15 @@ import java.nio.FloatBuffer;
 /** Independent software AVC decoder; never opens the OEM Direct.Player decoder. */
 final class Video {
     private static final int AA_WIDTH = 800, AA_HEIGHT = 480, AA_MAX_CONFIG = 65536;
+    // shortcut: phones send past the one advertised credit (three seen), raise if "overrun" still appears.
+    private static final int AA_SLOTS = 8;
     private final HandlerThread thread = new HandlerThread("HomeRoutes-video");
     private final Handler gl;
     private final Context appContext;
     private final boolean androidAuto;
     private boolean aaNeedsIdr = true;
     int aaOptions;
-    private AaPacket firstAa, spareAa;
+    private AaPacket[] aaSlots;
     private int aaReceived, aaBusy, aaWaiting, aaAccepted;
     private long aaNextRecovery;
     private boolean cropCard;
@@ -77,8 +79,8 @@ final class Video {
                 initialize(); initialized = true;
                 if (androidAuto) {
                     stage="AA frame buffers";
-                    firstAa=new AaPacket();
-                    spareAa=new AaPacket();
+                    aaSlots=new AaPacket[AA_SLOTS];
+                    for (int i=0; i<AA_SLOTS; i++) aaSlots[i]=new AaPacket();
                     configuration=ByteBuffer.allocate(AA_MAX_CONFIG);
                     configuration.limit(0);
                 }
@@ -86,7 +88,7 @@ final class Video {
                 Bridge.rendererReady();
             } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
                 initialized=false;
-                firstAa=spareAa=null;
+                aaSlots=null;
                 configuration=null;
                 Bridge.startupFailure(stage,e);
                 releaseGraphics();
@@ -395,7 +397,7 @@ final class Video {
             " queued="+aaAccepted+" decoded="+aaDecoded+" swaps="+aaSwaps+" lastRxMsAgo="+age);
     }
 
-    // One advertised credit, plus one spare for a phone sending during eglSwapBuffers.
+    // Every dependent picture must be kept: phones can send 1800 frames before the next keyframe.
     private final class AaPacket implements Runnable {
         final ByteBuffer bytes=ByteBuffer.allocateDirect(Avc.MAX_FRAME);
         long session;
@@ -448,8 +450,9 @@ final class Video {
         boolean trace=aaReceived<=16 || aaReceived%30==0 || now-aaLastArrival>500_000_000L;
         aaLastArrival=now;
         synchronized (gate) {
-            AaPacket slot=firstAa.ticket==0 ? firstAa : spareAa;
-            if (slot.ticket!=0) {
+            AaPacket slot=null;
+            for (AaPacket candidate : aaSlots) if (candidate.ticket==0) { slot=candidate; break; }
+            if (slot==null) {
                 if (!aaNeedsIdr || aaIdr(data)) recoverAa(ticket,session);
                 aaNeedsIdr=true;
                 if (++aaBusy==1 || trace) aaSnapshot("overrun");
