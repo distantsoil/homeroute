@@ -8,7 +8,27 @@ permissions:
   contents: read
 
 jobs:
+  installer:
+    # GitHub hides drafts from read-only tokens. Never run checkout code with this permission.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the reviewed native installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release download v1.2.6 --pattern homeroute-1.2.6.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-installer
+          path: homeroute-1.2.6.zip
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: installer
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -21,11 +41,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: bash tools/release.sh check
-      - name: Fetch the reviewed native installer without OEM build inputs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh release download v1.2.6 --pattern homeroute-1.2.6.zip --dir dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-installer
+          path: homeroute/dist
       - name: Select Java 17 and install Android dependencies
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
