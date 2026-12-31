@@ -34,14 +34,14 @@ echo "$OUT"
 mkdir "$OUT/sdk" "$OUT/META-INF"
 javac --release 8 -classpath "$PLATFORM" -d "$OUT/sdk" $(find sdk/src -name '*.java')
 cp LICENSE NOTICE "$OUT/META-INF/"
-jar cf "$OUT/homeroute-sdk-1.2.2.jar" -C "$OUT/sdk" . -C "$OUT" META-INF
+jar cf "$OUT/homeroute-sdk-1.2.6.jar" -C "$OUT/sdk" . -C "$OUT" META-INF
 for app in simulator example; do
   mkdir -p "$OUT/$app/classes" "$OUT/$app/dex"
-  javac --release 8 -classpath "$PLATFORM:$OUT/homeroute-sdk-1.2.2.jar" \
+  javac --release 8 -classpath "$PLATFORM:$OUT/homeroute-sdk-1.2.6.jar" \
     -d "$OUT/$app/classes" $(find "sdk/$app/src" -name '*.java')
   jar cf "$OUT/$app/app.jar" -C "$OUT/$app/classes" .
   "$TOOLS/d8" --min-api 19 --lib "$PLATFORM" --output "$OUT/$app/dex" \
-    "$OUT/homeroute-sdk-1.2.2.jar" "$OUT/$app/app.jar"
+    "$OUT/homeroute-sdk-1.2.6.jar" "$OUT/$app/app.jar"
   "$TOOLS/aapt" package -f -M "sdk/$app/AndroidManifest.xml" -I "$PLATFORM" \
     -A "$OUT/META-INF" -F "$OUT/$app/raw.apk" "$OUT/$app/dex"
   "$TOOLS/zipalign" -f 4 "$OUT/$app/raw.apk" "$OUT/$app/aligned.apk"

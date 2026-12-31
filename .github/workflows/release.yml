@@ -2,7 +2,7 @@ name: HomeRoute release
 on:
   workflow_dispatch:
   push:
-    tags: ['v1.2.2']
+    tags: ['v1.2.6']
 
 permissions:
   contents: read
@@ -21,15 +21,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: bash tools/release.sh check
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: xwtk/hmg_nemesis
-          ref: 83ffc52b849ba3fe2e8b585cac2c2796044f6293
-          path: hmg_nemesis
-          persist-credentials: false
-          sparse-checkout: |
-            NEMESIS Source/porter/src
-            NEMESIS Source/tools
+      - name: Fetch the reviewed native installer without OEM build inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release download v1.2.6 --pattern homeroute-1.2.6.zip --dir dist
       - name: Select Java 17 and install Android dependencies
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -61,12 +57,12 @@ jobs:
       - name: Read both ZIPs with the Windows extractor
         shell: pwsh
         run: |
-          Expand-Archive homeroute-1.2.2.zip -DestinationPath installer
-          Expand-Archive homeroute-sdk-1.2.2.zip -DestinationPath sdk
-          if (!(Test-Path 'installer/NEMESIS.data') -or !(Test-Path 'sdk/homeroute-sdk-1.2.2.jar')) { throw 'Incomplete archive' }
+          Expand-Archive homeroute-1.2.6.zip -DestinationPath installer
+          Expand-Archive homeroute-sdk-1.2.6.zip -DestinationPath sdk
+          if (!(Test-Path 'installer/NEMESIS.data') -or !(Test-Path 'sdk/homeroute-sdk-1.2.6.jar')) { throw 'Incomplete archive' }
 
   draft:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2.2'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2.6'
     needs: windows
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -82,18 +78,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          files=(homeroute-1.2.2.zip homeroute-sdk-1.2.2.zip SHA256SUMS.txt)
+          files=(homeroute-1.2.6.zip homeroute-sdk-1.2.6.zip SHA256SUMS.txt)
           sha256sum -c SHA256SUMS.txt
-          # A manual upload may have left an empty draft. Never overwrite assets.
-          matches=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == "v1.2.2") | [.draft, (.assets | length)] | @tsv')
-          if [[ -z "$matches" ]]; then
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title 'HomeRoute 1.2.2' \
-              --notes 'Review the launcher SDK, installer checksum and vehicle results before publication.' "${files[@]}"
-          elif [[ "$matches" == $'true\t0' ]]; then
-            gh release upload "$GITHUB_REF_NAME" "${files[@]}"
-          else
-            echo 'Expected one empty draft or no release. Check existing assets before retrying.' >&2
-            exit 1
-          fi
+          # Never overwrite the independently reviewed installer or an existing SDK.
+          staged=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets --jq 'select(.isDraft) | .assets[].name')
+          [[ "$staged" == "${files[0]}" ]]
+          gh release upload "$GITHUB_REF_NAME" "${files[1]}" "${files[2]}"
           gh release download "$GITHUB_REF_NAME" --dir verify
           for file in "${files[@]}"; do cmp "$file" "verify/$file"; done
