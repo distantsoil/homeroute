@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Run from the HomeRoute root. Only the 1.2.2 Java refresh is supported.
+# Run from the HomeRoute root with the reviewed native installer staged in dist/.
 set -euo pipefail
-version=1.2.2
+version=1.2.6
 tag="v$version"
 installer="homeroute-$version.zip"
 kit="homeroute-sdk-$version.zip"
-expected=f0396fbb7a5e0030b47accdaa4c80a0994aeb7e01cb718a081ccc018406dde80
+expected=b03576facff78e43fc5f2bb51355598dc95aaf76c73093f572cd256a909b505e
 
 if [[ "$(grep '^package-version=' package/NEMESIS.data)" != "package-version=$version" ]]; then
     echo "Only the reviewed $version candidate can use this builder." >&2
@@ -26,37 +26,20 @@ case "${1:-}" in
     *) echo 'Usage: bash tools/release.sh check|build' >&2; exit 2 ;;
 esac
 
-[[ "$(git -C ../hmg_nemesis rev-parse HEAD)" == 83ffc52b849ba3fe2e8b585cac2c2796044f6293 ]]
+# A Java-only refresh would silently retain the old native recovery logic.
+echo "$expected  dist/$installer" | sha256sum -c -
+unzip -tq "dist/$installer"
+unzip -p "dist/$installer" NEMESIS.data | cmp - package/NEMESIS.data
 tools="$ANDROID_HOME/build-tools/34.0.0"
 platform="$ANDROID_HOME/platforms/android-30/android.jar"
 mkdir -p .local
 work=$(mktemp -d "$PWD/.local/release.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-mkdir "$work/jars" "$work/api19"
-
-# Reject a changed baseline before opening it (rebuild_java.py checks its digest).
-curl --proto '=https' -fsSL --retry 3 -o "$work/initial.zip" \
-    https://github.com/distantsoil/homeroute/releases/download/v1.2.0/homeroute-1.2.0.zip
-while read -r digest path; do
-    file="$work/jars/${path##*/}"
-    curl --proto '=https' -fsSL --retry 3 -o "$file" "https://repo.maven.apache.org/maven2/$path"
-    echo "$digest  $file" | sha256sum -c -
-done < tools/porter.sha256
+mkdir "$work/api19"
 
 mapfile -t sources < <(find native/java sdk/src sdk/example/src sdk/simulator/src -name '*.java' | sort)
 javac -source 8 -target 8 -bootclasspath "$ANDROID_HOME/platforms/android-19/android.jar:$tools/core-lambda-stubs.jar" \
     -d "$work/api19" "${sources[@]}"
-# Reproduce the unpublished intermediate installer from reviewed, public source.
-# Both builders verify the digest of their input before opening the ZIP.
-previous=d761f961533df0839fdd04b8738485917ec848cf08fcf54b0d998013bc222c99
-[[ "$(git rev-parse 'refs/tags/v1.2.1^{commit}')" == "$previous" ]]
-git clone --local --quiet --no-checkout . "$work/previous"
-git -C "$work/previous" checkout --quiet --detach "$previous"
-ln -s "$PWD/../hmg_nemesis" "$work/hmg_nemesis"
-build_args=(--android "$platform" --tools "$tools" --jars "$work/jars")
-(cd "$work/previous" && python3 tools/rebuild_java.py --base "$work/initial.zip" "${build_args[@]}")
-python3 tools/rebuild_java.py --base "$work/previous/dist/homeroute-1.2.1.zip" "${build_args[@]}"
-echo "$expected  dist/$installer" | sha256sum -c -
 
 # SDK sample APKs share a disposable development certificate. Only explicit files ship.
 mkdir "$work/sdk" "$work/META-INF"

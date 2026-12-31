@@ -11,6 +11,7 @@ import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Surface;
 import java.nio.ByteBuffer;
@@ -20,14 +21,20 @@ import java.nio.FloatBuffer;
 /** Independent software AVC decoder; never opens the OEM Direct.Player decoder. */
 final class Video {
     private static final int AA_WIDTH = 800, AA_HEIGHT = 480, AA_MAX_CONFIG = 65536;
+    // shortcut: phones send past the one advertised credit (three seen), raise if "overrun" still appears.
+    private static final int AA_SLOTS = 8;
+    private static final int AA_RECOVERY_INTERVAL_MS = 10000;
     private final HandlerThread thread = new HandlerThread("HomeRoutes-video");
     private final Handler gl;
     private final Context appContext;
     private final boolean androidAuto;
     private boolean aaNeedsIdr = true;
     int aaOptions;
-    private AaPacket firstAa, spareAa;
-    private int aaReceived, aaBusy, aaWaiting, aaAccepted;
+    private AaPacket[] aaSlots;
+    private int aaReceived, aaBusy, aaWaiting, aaAccepted, aaPeak, aaNearFull;
+    private int aaOccupied;
+    private AaRecovery aaRecovery;
+    private boolean aaLatched;
     private long aaNextRecovery;
     private boolean cropCard;
     private volatile int aaDecoded, aaSwaps;
@@ -77,8 +84,8 @@ final class Video {
                 initialize(); initialized = true;
                 if (androidAuto) {
                     stage="AA frame buffers";
-                    firstAa=new AaPacket();
-                    spareAa=new AaPacket();
+                    aaSlots=new AaPacket[AA_SLOTS];
+                    for (int i=0; i<AA_SLOTS; i++) aaSlots[i]=new AaPacket();
                     configuration=ByteBuffer.allocate(AA_MAX_CONFIG);
                     configuration.limit(0);
                 }
@@ -86,7 +93,7 @@ final class Video {
                 Bridge.rendererReady();
             } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
                 initialized=false;
-                firstAa=spareAa=null;
+                aaSlots=null;
                 configuration=null;
                 Bridge.startupFailure(stage,e);
                 releaseGraphics();
@@ -383,7 +390,7 @@ final class Video {
     }
 
     void beginAa(long session) {
-        aaReceived=aaBusy=aaWaiting=aaAccepted=aaDecoded=aaSwaps=0;
+        aaReceived=aaBusy=aaWaiting=aaAccepted=aaPeak=aaNearFull=aaDecoded=aaSwaps=0;
         aaLastArrival=0;
         aaNeedsIdr=true;
         Log.i("HomeRouteAA","AA media start "+session);
@@ -392,10 +399,16 @@ final class Video {
     void aaSnapshot(String event) {
         long age=aaReceived==0 ? -1 : (System.nanoTime()-aaLastArrival)/1_000_000L;
         Log.i("HomeRouteAA",event+" in="+aaReceived+" busy="+aaBusy+" waitIdr="+aaWaiting+
-            " queued="+aaAccepted+" decoded="+aaDecoded+" swaps="+aaSwaps+" lastRxMsAgo="+age);
+            " queued="+aaAccepted+" decoded="+aaDecoded+" swaps="+aaSwaps+" lastRxMsAgo="+age+
+            " peak="+aaPeak+" nearFull="+aaNearFull);
     }
 
-    // One advertised credit, plus one spare for a phone sending during eglSwapBuffers.
+    private void aaPressure() {
+        aaPeak=Math.max(aaPeak,aaOccupied);
+        if (aaOccupied>=AA_SLOTS-1) ++aaNearFull;
+    }
+
+    // Every dependent picture must be kept: phones can send 1800 frames before the next keyframe.
     private final class AaPacket implements Runnable {
         final ByteBuffer bytes=ByteBuffer.allocateDirect(Avc.MAX_FRAME);
         long session;
@@ -409,36 +422,47 @@ final class Video {
             cropCard=(options & 8)!=0;
             reconfigure=reset;
             annexB=bytes;
+            aaLatched=false;
             try {
                 input.run();
             } finally {
                 int completed=ticket;
-                synchronized (gate) { ticket=0; }
+                synchronized (gate) { ticket=0; --aaOccupied; }
                 // The native callback enters Bridge with its lock held. Never invert that order.
-                aaConsumed(completed);
+                aaConsumed(completed,aaLatched);
             }
         }
     }
 
-    private void recoverAa(final int ticket, final long session) {
-        gl.post(new Runnable() { public void run() {
-            if (!Bridge.active(session)) return;
-            long now=System.nanoTime();
-            if (now<aaNextRecovery) {
-                gl.postDelayed(this,(aaNextRecovery-now)/1_000_000L+1);
+    private final class AaRecovery implements Runnable {
+        final int ticket;
+        final long session;
+        int attempts;
+
+        AaRecovery(int ticket, long session) { this.ticket=ticket; this.session=session; }
+
+        public void run() {
+            // Expected STOP/START replaces the Java session. Native still owns the loss ticket.
+            if (attempts==0 && !Bridge.active(session)) return;
+            long wait=aaNextRecovery-SystemClock.uptimeMillis();
+            if (wait>0) {
+                gl.postDelayed(this,wait);
                 return;
             }
-            if (aaFocus(ticket,false)) {
-                aaNextRecovery=now+10_000_000_000L;
-                gl.postDelayed(new Runnable() { public void run() {
-                    // The expected MEDIA_STOP ends the Java session, not the display.
-                    aaFocus(ticket,true);
-                }},200);
-                frameReady=false;
-                Bridge.livePictureUnavailable(session);
-                Bridge.visible(target,session,false);
+            if (!aaFocus(ticket,false)) {
+                if (aaRecovery==this) aaRecovery=null;
+                return;
             }
-        }});
+            if (aaRecovery!=null && aaRecovery!=this) gl.removeCallbacks(aaRecovery);
+            aaRecovery=this;
+            aaNextRecovery=SystemClock.uptimeMillis()+AA_RECOVERY_INTERVAL_MS;
+            // STOP normally resumes immediately. A fresh latch cancels retries, never this fallback.
+            gl.postDelayed(() -> aaFocus(ticket,true),1000);
+            if (++attempts<3) gl.postDelayed(this,AA_RECOVERY_INTERVAL_MS);
+            frameReady=false;
+            Bridge.livePictureUnavailable(session);
+            Bridge.visible(target,session,false);
+        }
     }
 
     boolean aaFrame(ByteBuffer data, long session, int ticket) {
@@ -448,14 +472,17 @@ final class Video {
         boolean trace=aaReceived<=16 || aaReceived%30==0 || now-aaLastArrival>500_000_000L;
         aaLastArrival=now;
         synchronized (gate) {
-            AaPacket slot=firstAa.ticket==0 ? firstAa : spareAa;
-            if (slot.ticket!=0) {
-                if (!aaNeedsIdr || aaIdr(data)) recoverAa(ticket,session);
+            AaPacket slot=null;
+            for (AaPacket candidate : aaSlots) if (candidate.ticket==0) { slot=candidate; break; }
+            if (slot==null) {
+                aaPressure();
+                if (!aaNeedsIdr || aaIdr(data)) gl.post(new AaRecovery(ticket,session));
                 aaNeedsIdr=true;
                 if (++aaBusy==1 || trace) aaSnapshot("overrun");
                 return false;
             }
             if (aaNeedsIdr && (!aaIdr(data) || data.remaining() > Avc.MAX_FRAME - configuration.limit())) {
+                aaPressure();
                 if (++aaWaiting==1 || trace) aaSnapshot("waiting-IDR");
                 return false;
             }
@@ -469,9 +496,12 @@ final class Video {
             if (!gl.post(slot)) {
                 slot.ticket=0;
                 aaNeedsIdr=true;
+                aaPressure();
                 aaSnapshot("post-failed");
                 return false;
             }
+            ++aaOccupied;
+            aaPressure();
             aaNeedsIdr=false;
             ++aaAccepted;
             if (trace) aaSnapshot("arrival");
@@ -617,6 +647,13 @@ final class Video {
             lastTimestamp=timestamp;
             if (!frameReady) renderStatus("texture-latched");
             frameReady=true;
+            if (androidAuto && !calibratedFrame && Bridge.active(decoderSession)) {
+                aaLatched=true;
+                if (aaRecovery!=null) {
+                    gl.removeCallbacks(aaRecovery);
+                    aaRecovery=null;
+                }
+            }
             if (calibratedFrame) Bridge.livePictureUnavailable(decoderSession);
             else Bridge.livePictureLatched(decoderSession,effectiveWidth(),height);
             draw();
@@ -744,7 +781,7 @@ final class Video {
     }
 
     private static native boolean aaFocus(int ticket, boolean resume);
-    private static native void aaConsumed(int ticket);
+    private static native void aaConsumed(int ticket, boolean latched);
     private static native long decoderCreate(Surface surface, int width, int height);
     private static native long decoderCreateAa(Surface surface, int width, int height);
     private static native int decoderDecode(long handle, ByteBuffer data, int size);

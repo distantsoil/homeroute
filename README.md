@@ -1,6 +1,6 @@
 # HomeRoute
 
-**HomeRoute 1.2.2** shows wired and wireless CarPlay and Android Auto maps on Gen5W Home. It also supports the [ccNC Home Map widget](#ccnc-home). On factory Home, tap the mini-map to open the connected phone’s projection app. Disconnect the phone to return to the built-in map.
+**HomeRoute 1.2.6** shows wired and wireless CarPlay and Android Auto maps on Gen5W Home. It also supports the [ccNC Home Map widget](#ccnc-home). On factory Home, tap the mini-map to open the connected phone’s projection app. Disconnect the phone to return to the built-in map.
 
 <p align="center">
   <a href="social-preview.png"><img src="assets/social/homeroute-readme-banner.png" alt="HomeRoute: a CarPlay map on the Gen5W Home screen. View the social preview." width="100%"></a>
@@ -29,7 +29,7 @@
 
 HomeRoute is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package. The phone sends a separate view for the factory Home screen. HomeRoute doesn’t crop the main projection display or draw directions on the car’s own map.
 
-Check [compatibility](#compatibility) before installing [homeroute-1.2.2.zip](https://github.com/distantsoil/homeroute/releases/tag/v1.2.2). GitHub’s **Download ZIP** contains source code, not an installer.
+Check [compatibility](#compatibility) before installing [homeroute-1.2.6.zip](https://github.com/distantsoil/homeroute/releases/tag/v1.2.6). GitHub’s **Download ZIP** contains source code, not an installer.
 
 ## Home screen
 
@@ -72,8 +72,10 @@ In **NEMESIS Manager > My Packages > HomeRoute > Settings**, choose **CarPlay Di
 - **Head unit:** Gen5W with Android API 19, ARMv7 and a compatible factory Home map. No model or regional allowlist.
 - **Android Auto:** LivePatch skips a missing GPM target. If present, it must patch successfully. HomeRoute only offers a second display on recognized receiver binaries with the reviewed shutdown path. Other receivers keep primary projection only. The two reviewed binaries are from the May 2026 US EV6, stock and with Turn-by-Turn 1.4.6 plus EV Routing 1.3.4. Identical files can occur on other models. CarPlay compatibility does not establish Android Auto compatibility.
 - **Requirements:** NEMESIS 1.18.0 or later and CarPlay/AA 1.0.27 or later. LivePatch must be able to patch both Launcher and DiPO. Both receiver libraries must match the reviewed CarPlay/AA 1.0.27 inputs. A version number alone is not sufficient.
-- **Conflicts:** CarPlay Ultra changes the same receiver hooks. HomeRoute cannot run alongside it or [earlier packages](#moving-from-earlier-packages) named `homeroutes` or `ev.homeroutes`.
+- **Conflicts:** CarPlay Ultra (`projection.carplay-ultra`) and Gen5W Theme Launcher (`gen5w.launcher`) overlap with HomeRoute’s receiver patches. Uninstall any conflicting package first.
 - **Phone:** CarPlay or Android Auto. Google Maps on an iPhone uses CarPlay.
+
+**Earlier packages:** Installing `homeroute` does not upgrade `homeroutes` or `ev.homeroutes` in place. Uninstall any installed copies of those older packages in NEMESIS Manager, reboot the head unit, then check that neither old package is listed and no LivePatch entries from either remain. If anything remains, stop. Do not bypass the conflict check to install HomeRoute.
 
 Earlier builds showed Apple Maps and Google Maps over wired CarPlay on a US EV6 with May 2026 firmware `260507`. With 0.2.19 the driver confirmed wireless CarPlay stayed connected on Home, tapping the map opened CarPlay, music continued during navigation, and the reverse camera took priority. These observations do not establish support for other vehicles.
 
@@ -104,17 +106,17 @@ These results apply only to the tested receiver build. Original screenshots and 
 
 ccNC Home uses [MapHost v1](docs/ccnc-maphost.md). Other launchers can use the [HomeRoute launcher SDK](sdk/README.md).
 
-Download `homeroute-sdk-1.2.2.zip` from [GitHub Releases](https://github.com/distantsoil/homeroute/releases/tag/v1.2.2). The developer kit contains a Java library, source, a simulator and an example app. Only `homeroute-1.2.2.zip` is a NEMESIS installer.
+Download `homeroute-sdk-1.2.6.zip` from [GitHub Releases](https://github.com/distantsoil/homeroute/releases/tag/v1.2.6). The developer kit contains a Java library, source, a simulator and an example app. Only `homeroute-1.2.6.zip` is a NEMESIS installer.
 
 Start with the [launcher guide](https://github.com/distantsoil/homeroute/wiki/Launcher-SDK), [SDK reference](sdk/README.md) and [two-app example](sdk/example/BUILD.md). A compatible default Home activity can request a live surface using `connectLive()`. Third-party live display is experimental. The launcher must supply a native view and manage its visibility.
 
 ## For maintainers
 
-[Build and publish a release](docs/releases.md) covers GitHub Actions, tag checks, Windows extraction and the NEMESIS Store upload. One workflow produces both the installer and developer kit.
+[Build and publish a release](docs/releases.md) covers the native installer, GitHub Actions, tag checks, Windows extraction and the NEMESIS Store upload.
 
 ## Local build
 
-For 1.2.2 the [Java refresh builder](tools/rebuild_java.py) checks the exact 1.2.1 installer, preserves the native payload, and rebuilds only the added receiver classes and package metadata. Changes to native code or OEM hooks require the full build below. The 1.2.2 [release script](tools/release.sh) pins the installer digest, tools and dependencies. The SDK sample apps use a fresh development certificate for each build. Install both together on a fresh emulator.
+1.2.6 changes the native Android Auto receiver and requires the full build below. The [release script](tools/release.sh) checks the installer digest and package metadata before building the developer kit. The SDK sample apps use a fresh development certificate for each build. Install both together on a fresh emulator.
 
 The Windows build uses sibling checkouts of [hmg_nemesis](https://github.com/xwtk/hmg_nemesis) for Porter and packaging, and [projection.carplay-aa](https://github.com/xwtk/projection.carplay-aa) for `native/livepatch/strip_gnu_dynamic.py`. Neither checkout is modified.
 
@@ -148,7 +150,18 @@ For wired tests, start `adb logcat -v time HomeRouteAA:I '*:S'` before plugging 
 
 For a logo or frozen map, start guidance on the main display, switch to Home for at least 60 seconds, return to projection, then disconnect. `primary=2` means native focus and `primary=1` projected. Compare `in`, `busy`, `waitIdr`, `queued`, `decoded` and `swaps` at each transition. Decoding can continue without swaps while the map is hidden. A swap can reuse an old picture. At stop compare native `rx`, `valid`, `refused` and ACK counts with the final decoder totals.
 
-Home video has a spare frame slot for bursts. If both slots fill, HomeRoute waits for a keyframe and briefly switches **only the secondary display** out of projection and back to request a fresh picture. Look for `overrun`, `AA recovery focus=2`, `AA recovery focus=1`, then new swaps. Recovery is rate-limited to once per ten seconds.
+#### Home map recovery
+
+If HomeRoute loses a frame and needs a new keyframe, it hides the stale map and cycles focus on **only the secondary display**. Primary Android Auto and CarPlay are unchanged. A replacement keyframe that produces no picture does not cancel a pending recovery, even before the first pause.
+
+Look for `overrun`, then `AA recovery focus=2` (pause) and `AA recovery focus=1` (resume). HomeRoute requests resume once per pause, as soon as the matching `MEDIA_STOP` arrives or after one second if it hasn’t arrived.
+
+If the picture doesn’t recover, HomeRoute can retry twice on the same channel, even if video hasn’t restarted. Attempts are at least ten seconds apart. Retries stop when the renderer has a fresh picture ready to show, even while Home is hidden, or when the channel closes or the phone disconnects. Queuing a frame, sending an ACK or swapping buffers doesn’t prove recovery. Return to Home and confirm the map changes.
+
+The Home video queue has eight slots. Both counters reset at each media start:
+
+- `peak` is the highest number of occupied slots. A single burst can set it to eight. That alone doesn’t show sustained load.
+- `nearFull` counts arrivals that find or bring the queue to seven or eight occupied slots, including arrivals refused when full. Compare its increase with `in`, `busy` and `waitIdr` over the same interval.
 
 ### CarPlay
 
@@ -165,10 +178,6 @@ A lost or invalid Home window hides the overlay while decoding continues off-scr
 Home restarts and failed window changes release the old display resources. A callback from a previous receiver cannot hide the current map, and a recreated Home surface does not start an extra service lookup loop. A pending phone connection disappearing does not leave receiver shutdown waiting for another connection, and an exited receiver closes its listener and ends the accepted connection. Startup confirms the Home service is available before enabling reception. If Android silently drops the registration, HomeRoute retries once without rebuilding its renderer.
 
 The decoder rejects pictures outside the negotiated size and the 832×720 map budget before allocating picture buffers, including size changes inside the video stream. The builder accepts only the reviewed native receiver inputs; matching a few patch locations is not sufficient.
-
-## Moving from earlier packages
-
-If NEMESIS Manager lists `homeroutes` or `ev.homeroutes`, uninstall it first and let the head unit finish rebooting. Confirm its LivePatch entries are gone before installing `homeroute`. If removal fails, don't force it, delete package folders or bypass conflict checks.
 
 ## Credits
 

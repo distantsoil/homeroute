@@ -41,14 +41,18 @@ class JavaStartupTests(unittest.TestCase):
         fixtures = sorted(path for path in (ROOT / 'tests/host').rglob('*.java')
                           if not (startup / path.relative_to(ROOT / 'tests/host')).exists())
         fixtures += sorted(startup.rglob('*.java'))
+        clock = work / 'SystemClock.java'
+        clock.write_text('package android.os; public final class SystemClock { '
+                         'public static long uptimeMillis() { return Handler.now; } }')
+        fixtures.append(clock)
         replacements = {
             'Video': {
-                'spareAa=new AaPacket();':
-                    'if (DecoderFixture.rejectSpare) throw new OutOfMemoryError(); spareAa=new AaPacket();',
+                'aaSlots[i]=new AaPacket();':
+                    '{ if (DecoderFixture.rejectSpare && i>0) throw new OutOfMemoryError(); aaSlots[i]=new AaPacket(); }',
                 'private static native boolean aaFocus(int ticket, boolean resume);':
-                    'private static boolean aaFocus(int ticket, boolean resume) { DecoderFixture.focus.add(resume ? -ticket : ticket); return true; }',
-                'private static native void aaConsumed(int ticket);':
-                    'private static void aaConsumed(int ticket) { DecoderFixture.credits.add(ticket); }',
+                    'private static boolean aaFocus(int ticket, boolean resume) { return DecoderStartupTest.focus(ticket,resume); }',
+                'private static native void aaConsumed(int ticket, boolean latched);':
+                    'private static void aaConsumed(int ticket, boolean latched) { DecoderFixture.credits.add(ticket); if (latched) DecoderStartupTest.latched.add(ticket); }',
                 'private static native long decoderCreate(Surface surface, int width, int height);':
                     'private static long decoderCreate(Surface surface, int width, int height) { return DecoderFixture.create(surface,width,height); }',
                 'private static native long decoderCreateAa(Surface surface, int width, int height);':
@@ -131,6 +135,11 @@ class JavaStartupTests(unittest.TestCase):
 
     def test_android_auto_lost_keyframe_after_config(self):
         self.decoder_case('aa-new-config')
+
+    def test_android_auto_recovery_timers(self):
+        for case in ('aa-retry', 'aa-hidden', 'aa-replaced'):
+            with self.subTest(case=case):
+                self.decoder_case(case)
 
     def test_android_auto_partial_buffer_allocation(self):
         self.decoder_case('aa-memory')

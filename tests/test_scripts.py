@@ -176,7 +176,6 @@ p.write_text(json.dumps(values))
     def test_ccnc_map_sharing_defaults_to_allow_with_off_choice(self):
         config=configparser.ConfigParser(interpolation=None)
         config.read(ROOT/'package/NEMESIS.data',encoding='utf-8')
-        self.assertEqual(config['nemesis']['package-version'],'1.2.2')
         self.assertLessEqual(len(config['nemesis']['changelog'].strip('"')),64)
         setting=config['setting.5']
         self.assertEqual(setting['key'],'ccnc-map')

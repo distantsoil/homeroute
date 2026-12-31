@@ -15,18 +15,18 @@ class ReleaseTests(unittest.TestCase):
         self.root = Path(directory.name)
         self.metadata = self.root / 'package/NEMESIS.data'
         self.metadata.parent.mkdir()
-        self.metadata.write_text('[nemesis]\npackage-version=1.2.2\n')
+        self.metadata.write_bytes(b'[nemesis]\npackage-version=1.2.6\n')
         self.git('init', '-q')
         self.git('add', 'package')
         self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.org',
                  'commit', '-qm', 'candidate')
         self.git('update-ref', 'refs/remotes/origin/stable', 'HEAD')
-        self.git('tag', 'v1.2.2')
+        self.git('tag', 'v1.2.6')
 
     def git(self, *args):
         subprocess.run(['git', *args], cwd=self.root, check=True)
 
-    def admitted(self, event='push', ref='refs/tags/v1.2.2'):
+    def admitted(self, event='push', ref='refs/tags/v1.2.6'):
         result = subprocess.run(['bash', SCRIPT, 'check'], cwd=self.root,
                                 env=dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_REF=ref),
                                 capture_output=True, text=True)
@@ -37,7 +37,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(self.admitted())
 
     def test_wrong_version_or_event(self):
-        for ref in ('refs/heads/v1.2.2', 'refs/tags/v1.2.3', 'refs/tags/v1.2.2-rc1'):
+        for ref in ('refs/heads/v1.2.6', 'refs/tags/v1.2.5', 'refs/tags/v1.2.6-rc1'):
             self.assertFalse(self.admitted(ref=ref))
         self.assertFalse(self.admitted(event='pull_request'))
         self.metadata.write_text('[nemesis]\npackage-version=1.2.3\n')
@@ -47,5 +47,5 @@ class ReleaseTests(unittest.TestCase):
     def test_unmerged_tag(self):
         self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.org',
                  'commit', '--allow-empty', '-qm', 'unmerged')
-        self.git('tag', '-f', 'v1.2.2')
+        self.git('tag', '-f', 'v1.2.6')
         self.assertFalse(self.admitted())

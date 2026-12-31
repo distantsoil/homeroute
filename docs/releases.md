@@ -1,24 +1,23 @@
-# Releasing HomeRoute 1.2.2
+# Releasing HomeRoute 1.2.6
 
-One [GitHub Actions workflow](https://github.com/distantsoil/homeroute/actions/workflows/release.yml) builds the NEMESIS installer and the developer kit. You do not need to configure the launcher SDK to publish a release.
+The Android Auto receiver changed. A Java-only refresh would leave the old native receiver installed. Build the installer locally with the reviewed firmware inputs. [GitHub Actions](https://github.com/distantsoil/homeroute/actions/workflows/release.yml) verifies that exact installer, builds the launcher SDK and checks Windows extraction. Do not upload firmware or raw captures to GitHub.
 
 | File | Where it goes |
 | --- | --- |
-| `homeroute-1.2.2.zip` | Attach to GitHub Releases and upload the same intact file to the NEMESIS Store. |
-| `homeroute-sdk-1.2.2.zip` | Attach to GitHub Releases for launcher developers. Keep both sample apps from the same build together. |
-| `SHA256SUMS.txt` | Attach to GitHub Releases so users can verify either download. |
+| `homeroute-1.2.6.zip` | Attach to the GitHub draft and upload the same intact file to the NEMESIS Store after publication. |
+| `homeroute-sdk-1.2.6.zip` | GitHub Releases only. Keep both sample apps from the same build together. |
+| `SHA256SUMS.txt` | GitHub Releases. Verify both downloads with this file. |
 
 ## Check a build before tagging
 
-1. Review the [workflow](../.github/workflows/release.yml), [release script](../tools/release.sh), [Java builder](../tools/rebuild_java.py) and [release tests](../tests/test_release.py) alongside the package version. These checks admit only the reviewed version. For a new version, update the pins through review after independently establishing the expected installer digest. Native or OEM hook changes require the [full build](../README.md#local-build).
-2. Go to **Actions → HomeRoute release → Run workflow**. Select the reviewed branch and run it. A manual run builds and tests only. Open the completed run and download **release-files** under **Artifacts**. Extract this outer Actions archive once. Leave the two ZIPs inside intact.
-3. From that directory, run `sha256sum -c SHA256SUMS.txt` or compare `Get-FileHash -Algorithm SHA256 *.zip` in PowerShell with the checksums. Compare the installer with the independently reviewed build. SDK hashes can differ between builds because the demo apps use a new development certificate each time.
-
-The job rebuilds 1.2.1 from the public 1.2.0 installer and the pinned 1.2.1 source before building 1.2.2. Each step verifies its input. The final installer must match the reviewed SHA-256. Windows also extracts both ZIPs. These checks do not establish compatibility with a particular vehicle. Record which exact build was tested and any remaining [vehicle checks](ccnc-maphost.md#parked-acceptance-checks).
+1. Run the [full build](../README.md#local-build) and check stock and base-stack Porter replay. For 1.2.6 retain the verified 1.2.2 archive layout and unchanged payloads. Replace only `NEMESIS.data`, `files/libhomeroute_aa.so` and the `HKMC_DiPO` and `HKMC_GPM` deltas in `files/porter/delta/`. Both apps carry the updated video classes. Check that their OEM hooks and fingerprint inputs are unchanged. Preserve the codec notices and source/relink archive.
+2. Check the outer and nested ZIPs, both native patch families and both reviewed Android Auto receiver replays using the final packaged library. Compare the metadata with the release source. Review the installer SHA-256 independently and pin it in the [release script](../tools/release.sh) alongside the version. Update the [workflow](../.github/workflows/release.yml) and [release tests](../tests/test_release.py) together.
+3. Create a **draft** release for `v1.2.6` targeting `stable`, without creating the tag yet. Attach only the reviewed installer. Never replace an existing asset. Under **Actions → HomeRoute release → Run workflow**, select the reviewed branch. A manual run tests and builds only.
+4. Download **release-files**. Extract only the outer Actions archive. Run `sha256sum -c SHA256SUMS.txt` or compare `Get-FileHash -Algorithm SHA256 *.zip` in PowerShell. Compare the installer byte-for-byte with the reviewed ZIP. SDK hashes can differ between builds because the example apps use a new development certificate each time. Record the exact build and outstanding [vehicle checks](ccnc-maphost.md#parked-acceptance-checks) separately.
 
 ## Publish the reviewed build
 
-1. After approval, merge into `stable` and confirm the installer checks passed. Create the annotated tag `v1.2.2` on the reviewed merge, including the installer SHA-256 in the tag message. Push only that tag. Never move a published tag.
-2. Watch **Actions → HomeRoute release**. A tag push runs the build and Windows checks, then creates or fills an empty draft under [Releases](https://github.com/distantsoil/homeroute/releases). The upload job downloads the three files again and compares every byte. If it finds a published release, duplicate drafts or existing assets, it stops. Inspect the existing release before retrying.
-3. Verify the target, notes, known limitations and all three files in the draft. With publication approved, choose **Publish release**. Check the public downloads and their hashes. GitHub's automatic source archives cannot be installed.
+1. After approval, merge into `stable` and confirm the installer checks passed. Create the annotated tag `v1.2.6` on the reviewed merge, including the installer SHA-256 in the tag message. Push only that tag. Never move a published tag.
+2. Watch **Actions → HomeRoute release**. A tag push repeats verification, adds the SDK and checksums to the installer-only draft, and downloads all three assets to compare their bytes. If the draft is missing, published or contains unexpected files, stop and inspect it.
+3. Verify the target, notes, known limitations and all three files in the draft. With publication approved, choose **Publish release**. Check the public downloads and their hashes. GitHub’s automatic source archives cannot be installed.
 4. Submit only the verified installer ZIP to the NEMESIS Store. Store approval and GitHub publication are separate steps.

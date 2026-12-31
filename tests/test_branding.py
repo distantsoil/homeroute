@@ -17,12 +17,13 @@ class BrandingTests(unittest.TestCase):
         config.read(ROOT / 'package/NEMESIS.data', encoding='utf-8')
         self.meta = config['nemesis']
 
-    def test_package_identity_and_migration_conflicts(self):
+    def test_package_identity_and_conflicts(self):
         self.assertEqual(self.meta['id'], 'homeroute')
         self.assertEqual(self.meta['name'], 'HomeRoute')
         dependencies = set(self.meta['depends'].split(','))
         self.assertIn('!homeroutes', dependencies)
         self.assertIn('!ev.homeroutes', dependencies)
+        self.assertIn('!gen5w.launcher', dependencies)
         self.assertIn('!projection.carplay-ultra', dependencies)
         self.assertIn('usb-handler@>=1.18.0', dependencies)
         self.assertIn('projection.carplay-aa@>=1.0.27', dependencies)

@@ -719,6 +719,115 @@ public final class DecoderStartupTest {
         check("waiting-frame".equals(SystemProperties.values.get("sys.ehr.render")),"Stopped renderer status stale");
     }
 
+    static final List<Integer> latched=new ArrayList<Integer>();
+    private static int refusedFocus;
+
+    static boolean focus(int ticket, boolean resume) {
+        int request=resume ? -ticket : ticket;
+        DecoderFixture.focus.add(request);
+        return request!=refusedFocus;
+    }
+
+    private static void expectFocus(Integer... expected) {
+        check(DecoderFixture.focus.equals(Arrays.asList(expected)),"Unexpected focus requests: "+DecoderFixture.focus);
+    }
+
+    private static void expectPressure(int peak, int nearFull) {
+        Bridge.aaPrimaryFocus(2);
+        String snapshot=Log.lastInfo+" ";
+        check(snapshot.contains(" peak="+peak+" ") && snapshot.contains(" nearFull="+nearFull+" "),
+            "Wrong AA slot pressure: "+snapshot);
+    }
+
+    private static void overflow(ByteBuffer idr, ByteBuffer delta, int loss) {
+        check(Bridge.aaFrame(idr,loss-8),"Initial picture refused");
+        for (int i=loss-7;i<loss;i++)
+            check(Bridge.aaFrame(delta,i),"Burst refused before all eight slots were used");
+        check(!Bridge.aaFrame(delta,loss),"Full queue accepted a ninth frame");
+    }
+
+    private static void androidAutoRecovery(String scenario) throws Exception {
+        Context context=new Context();
+        Bridge.bootAa(context);
+        Video video=(Video)get(Bridge.class,null,"video");
+        Handler gl=(Handler)get(Video.class,video,"gl");
+        gl.runAll();
+        check(Bridge.bootAa(context),"AA did not initialize");
+        ByteBuffer idr=ByteBuffer.wrap(new byte[]{0,0,1,0x65,0x22});
+        ByteBuffer delta=ByteBuffer.wrap(new byte[]{0,0,1,0x41,0x33});
+        Bridge.aaStarted();
+        overflow(idr,delta,9);
+        if ("aa-replaced".equals(scenario)) {
+            Bridge.aaStopped();
+            Bridge.aaStarted();
+            gl.runAll();
+            gl.advance(30000);
+            expectFocus();
+            check(!gl.hasDelayed(),"Replaced session armed recovery");
+            return;
+        }
+        gl.runAll();
+        expectFocus(9);
+        if ("aa-retry".equals(scenario)) {
+            Bridge.aaStopped();
+            refusedFocus=-9; // Native already resumed on STOP.
+            gl.advance(999);
+            expectFocus(9);
+            gl.advance(1);
+            expectFocus(9,-9);
+            gl.advance(8999);
+            expectFocus(9,-9);
+            gl.advance(1);
+            expectFocus(9,-9,9); // No START or data.
+            refusedFocus=0;
+            gl.advance(1000);
+            expectFocus(9,-9,9,-9);
+            Bridge.aaStarted();
+            check(!Bridge.aaFrame(delta,10),"Delta accepted without a new keyframe");
+            gl.advance(8999);
+            expectFocus(9,-9,9,-9);
+            gl.advance(1);
+            expectFocus(9,-9,9,-9,9);
+            gl.advance(1000);
+            gl.advance(60000);
+            expectFocus(9,-9,9,-9,9,-9);
+            check(!gl.hasDelayed() && latched.isEmpty(),"Recovery kept polling or treated a delta as success");
+            return;
+        }
+
+        gl.advance(1000);
+        check(Bridge.aaFrame(idr,10),"Replacement keyframe refused");
+        gl.runAll(); // Decoder accepted input but posted nothing.
+        check(latched.isEmpty(),"Queued input was mistaken for a picture");
+        gl.advance(9000);
+        expectFocus(9,-9,9);
+        DecoderFixture.results.add(1);
+        check(Bridge.aaFrame(delta,11),"Hidden picture refused");
+        gl.runAll();
+        check(EGL14.swaps==0 && latched.equals(Arrays.asList(11)),"Hidden latch did not identify its picture");
+        DecoderFixture.results.add(1);
+        check(Bridge.aaFrame(delta,12),"Next hidden picture refused");
+        gl.runAll();
+        check(latched.equals(Arrays.asList(11,12)),"Missing hidden picture");
+        overflow(idr,delta,21);
+        gl.runAll();
+        check(Bridge.aaFrame(idr,22),"IDR refused during throttle");
+        gl.runAll();
+        check(latched.equals(Arrays.asList(11,12)),"No-output IDR reported a stale picture during throttle");
+        gl.advance(1000);
+        expectFocus(9,-9,9,-9); // The latch must not cancel a pending resume.
+        gl.advance(8999);
+        expectFocus(9,-9,9,-9);
+        gl.advance(1);
+        expectFocus(9,-9,9,-9,21); // New stall, still subject to the global rate limit.
+        gl.advance(1000);
+        refusedFocus=21; // Endpoint closed before the timer fired.
+        gl.advance(9000);
+        gl.advance(30000);
+        expectFocus(9,-9,9,-9,21,-21,21);
+        check(!gl.hasDelayed(),"Rejected retry scheduled more work");
+    }
+
     private static void androidAuto(boolean configChange) throws Exception {
         Method boot=Bridge.class.getMethod("bootAa",Context.class);
         IBinder cp=new Binder();
@@ -804,33 +913,44 @@ public final class DecoderStartupTest {
         check(EGL14.swaps==11 && DecoderFixture.packets.get(10)[4]==0x44 &&
             DecoderFixture.credits.subList(9,11).equals(Arrays.asList(11,12)) && DecoderFixture.focus.isEmpty(),
             "Burst corrupted borrowed input, reordered credits or triggered unnecessary recovery");
-        check(Bridge.aaFrame(ByteBuffer.wrap(delta),20) && Bridge.aaFrame(ByteBuffer.wrap(delta),21),
-            "Spare frame slot was not reusable");
+        for (int i=20;i<28;i++)
+            check(Bridge.aaFrame(ByteBuffer.wrap(delta),i),"Burst during a slow picture broke the reference chain");
         if (configChange) {
             Bridge.aaConfig(ByteBuffer.wrap(config));
-            check(!Bridge.aaFrame(ByteBuffer.wrap(delta),22),"Decoded delta after new config");
+            check(!Bridge.aaFrame(ByteBuffer.wrap(delta),28),"Decoded delta after new config");
         }
-        int loss=configChange ? 23 : 22;
+        int loss=configChange ? 29 : 28;
         check(!Bridge.aaFrame(ByteBuffer.wrap(configChange ? idr : delta),loss),"Overflow overwrote a pending picture");
-        gl.runAll(); gl.runDelayed();
+        expectPressure(8,configChange ? 4 : 3);
+        gl.runAll();
+        owner.expect("73:true","73:false");
+        gl.advance(999);
+        expectFocus(loss);
+        gl.advance(1);
+        check(DecoderFixture.credits.subList(11,19).equals(Arrays.asList(20,21,22,23,24,25,26,27)),
+            "Queued burst was reordered or lost a credit");
         check(DecoderFixture.focus.equals(Arrays.asList(loss,-loss)),"Lost reference did not cycle auxiliary focus once");
         check(!Bridge.aaFrame(ByteBuffer.wrap(delta),13),"Broken reference chain decoded after an overrun");
         DecoderFixture.results.add(1);
         check(Bridge.aaFrame(ByteBuffer.wrap(idr),14),"Replacement keyframe refused");
         gl.runAll();
-        check(Arrays.equals(expected,DecoderFixture.packets.get(13)) && DecoderFixture.credits.get(13)==14,
+        check(Arrays.equals(expected,DecoderFixture.packets.get(19)) && DecoderFixture.credits.get(19)==14,
             "AA did not resume on the next IDR with owned config");
         owner.expect("73:true","73:false","73:true");
+        gl.advance(20000);
+        expectFocus(loss,-loss);
+        check(latched.get(latched.size()-1)==14 && !gl.hasDelayed(),"Fresh picture did not cancel the retry");
         check(Bridge.aaFrame(ByteBuffer.wrap(delta),15),"Final frame refused");
         Bridge.aaStopped();
         owner.expect("73:true","73:false","73:true","73:false");
         check(!Bridge.aaFrame(ByteBuffer.wrap(idr),16),"Frame accepted after stop");
         gl.runAll();
-        check(DecoderFixture.live.isEmpty() && DecoderFixture.packets.size()==14,"AA decoded a stale callback");
+        check(DecoderFixture.live.isEmpty() && DecoderFixture.packets.size()==20,"AA decoded a stale callback");
         owner.expect("73:true","73:false","73:true","73:false");
         for (int[] mode : new int[][]{{7,-224,0,1280,720},{15,0,0,1280,720},{11,0,-30,1300,780}}) {
             Bridge.aaOptions(mode[0]);
             Bridge.aaStarted();
+            expectPressure(0,0);
             Bridge.aaConfig(ByteBuffer.wrap(config));
             DecoderFixture.results.add(1);
             check(Bridge.aaFrame(ByteBuffer.wrap(idr),30),"New profile rejected first picture");
@@ -1130,12 +1250,15 @@ public final class DecoderStartupTest {
         if ("live-aa".equals(args[0])) { liveAndroidAuto(); return; }
         if ("aa".equals(args[0])) { androidAuto(false); return; }
         if ("aa-new-config".equals(args[0])) { androidAuto(true); return; }
+        if ("aa-retry".equals(args[0]) || "aa-hidden".equals(args[0]) || "aa-replaced".equals(args[0])) {
+            androidAutoRecovery(args[0]); return;
+        }
         if ("aa-memory".equals(args[0])) {
             DecoderFixture.rejectSpare=true;
             Bridge.bootAa(new Context());
             Video video=(Video)get(Bridge.class,null,"video");
             ((Handler)get(Video.class,video,"gl")).runAll();
-            check(!Bridge.bootAa(new Context()) && get(Video.class,video,"firstAa")==null &&
+            check(!Bridge.bootAa(new Context()) && get(Video.class,video,"aaSlots")==null &&
                 DecoderFixture.live.isEmpty(),"Partial AA allocation retained memory or advertised readiness");
             return;
         }
