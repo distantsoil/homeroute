@@ -152,7 +152,7 @@ For a logo or frozen map, start guidance on the main display, switch to Home for
 
 #### Home map recovery (test branch only)
 
-The following recovery changes and counters are for the **1.2.4 test build**, not the linked **1.2.2 release**. If HomeRoute loses a frame and needs a new keyframe, it hides the stale map and cycles focus on **only the secondary display**. Primary Android Auto and CarPlay are unchanged.
+The following recovery changes and counters are for the **1.2.5 test build**, not the linked **1.2.2 release**. If HomeRoute loses a frame and needs a new keyframe, it hides the stale map and cycles focus on **only the secondary display**. Primary Android Auto and CarPlay are unchanged. A replacement keyframe that produces no picture does not cancel a pending recovery, even before the first pause.
 
 Look for `overrun`, then `AA recovery focus=2` (pause) and `AA recovery focus=1` (resume). HomeRoute requests resume once per pause, as soon as the matching `MEDIA_STOP` arrives or after one second if it hasn’t arrived.
 

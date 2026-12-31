@@ -50,7 +50,7 @@ struct session {
     uint32_t input_offer[0x60 / 4], codec_offer[0x48 / 4];
     bool metadata, active, configured, closing;
     unsigned callbacks, valid, rejected, acks, ack_errors;
-    uint32_t done, lost, recovery, paused;
+    uint32_t done, latched, lost, recovery, paused;
     void (*focus)(void *, int, bool);
     int media_session;
 };
@@ -229,14 +229,23 @@ static void return_credit(void) {
     } else ++aux.acks;
 }
 
-EXPORT JNIEXPORT void JNICALL Java_ev_homeroutes_Video_aaConsumed(JNIEnv *env, jclass type, jint ticket) {
+EXPORT JNIEXPORT void JNICALL Java_ev_homeroutes_Video_aaConsumed(
+        JNIEnv *env, jclass type, jint ticket, jboolean latched) {
     (void)env; (void)type;
     pthread_mutex_lock(&lock);
     /* GL completes in ticket order. Repeats and tickets from before MEDIA_START earn nothing. */
     if (ticket && (uint32_t)ticket - aux.done - 1 < next_ticket - aux.done) {
         aux.done = (uint32_t)ticket;
         if (aux.active && !aux.closing && byte_at(aux.video, ENDPOINT_OPEN) &&
-            word_at(aux.video, MEDIA_SESSION) == (uint32_t)aux.media_session) return_credit();
+            word_at(aux.video, MEDIA_SESSION) == (uint32_t)aux.media_session) {
+            if (latched) {
+                /* Retire only losses up to this picture. Newer arrivals may already have overflowed. */
+                if (aux.lost - aux.latched <= aux.done - aux.latched) aux.lost = aux.done;
+                aux.latched = aux.done;
+                aux.recovery = 0;
+            }
+            return_credit();
+        }
     }
     pthread_mutex_unlock(&lock);
 }
@@ -260,13 +269,12 @@ EXPORT JNIEXPORT jboolean JNICALL Java_ev_homeroutes_Video_aaFocus(
     if (resume) {
         allowed = resume_focus(token, "timeout");
     } else {
-        /* An IDR can overflow after rejected deltas. Only an existing recovery survives STOP. */
-        bool lost = aux.lost && token - aux.lost <= next_ticket - aux.lost;
+        /* Pending losses range from the last usable picture (exclusive) to the latest refusal. */
+        bool lost = token - aux.latched - 1 < aux.lost - aux.latched;
         allowed = token && !aux.closing && !aux.paused && aux.video && byte_at(aux.video, ENDPOINT_OPEN) &&
             (aux.recovery ? token == aux.recovery : aux.active && lost) &&
             (!aux.active || word_at(aux.video, MEDIA_SESSION) == (uint32_t)aux.media_session);
         if (allowed) {
-            if (!aux.recovery) aux.lost = 0;
             aux.recovery = aux.paused = token;
             /* The stock auxiliary ProjectionRenderer never starts. Focus 2 just marks it stopped. */
             aux.focus(aux.video, 2, true);
@@ -275,14 +283,6 @@ EXPORT JNIEXPORT jboolean JNICALL Java_ev_homeroutes_Video_aaFocus(
     }
     pthread_mutex_unlock(&lock);
     return allowed ? JNI_TRUE : JNI_FALSE;
-}
-
-EXPORT JNIEXPORT void JNICALL Java_ev_homeroutes_Video_aaRecovered(JNIEnv *env, jclass type, jint ticket) {
-    (void)env; (void)type;
-    pthread_mutex_lock(&lock);
-    /* A latch retires retries, not the owed resume or a newer loss. */
-    if (aux.recovery == (uint32_t)ticket) aux.recovery = 0;
-    pthread_mutex_unlock(&lock);
 }
 
 /* Runs before GPM tears down either transport. */
@@ -312,11 +312,9 @@ static void media_data(void *self, uint64_t timestamp, const void *shared, unsig
                 queued = deliver(aux.frame, data + begin + offset, end - begin - offset);
             }
         }
-        if (queued) {
-            aux.lost = 0;
-        } else {
-            /* A malformed buffer never reached Java and cannot authorize the previous ticket. */
-            if (!aux.lost && next_ticket != before) aux.lost = next_ticket;
+        if (!queued) {
+            /* Queue admission is not a picture. A malformed buffer has no Java ticket. */
+            if (next_ticket != before) aux.lost = next_ticket;
             ++aux.rejected;
             return_credit();
         }
@@ -334,7 +332,6 @@ static void stop_playback(void) {
             aux.callbacks - aux.acks - aux.ack_errors);
         deliver(aux.stopped, 0, 0);
     }
-    aux.lost = 0;
     aux.callbacks = aux.valid = aux.rejected = aux.acks = aux.ack_errors = 0;
     aux.active = false;
     aux.configured = false;
@@ -345,7 +342,7 @@ static void media_start(void *self, int session) {
     if (!aux.closing && byte_at(self, ENDPOINT_OPEN) && (!aux.active || aux.media_session != session)) {
         if (aux.active) stop_playback();
         aux.media_session = session;
-        aux.done = next_ticket;
+        aux.done = aux.latched = aux.lost = next_ticket;
         aux.active = true;
         deliver(aux.started, 0, 0);
         LOG("AA auxiliary video started");

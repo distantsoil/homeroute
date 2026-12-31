@@ -51,10 +51,8 @@ class JavaStartupTests(unittest.TestCase):
                     '{ if (DecoderFixture.rejectSpare && i>0) throw new OutOfMemoryError(); aaSlots[i]=new AaPacket(); }',
                 'private static native boolean aaFocus(int ticket, boolean resume);':
                     'private static boolean aaFocus(int ticket, boolean resume) { return DecoderStartupTest.focus(ticket,resume); }',
-                'private static native void aaRecovered(int ticket);':
-                    'private static void aaRecovered(int ticket) { DecoderStartupTest.recovered(ticket); }',
-                'private static native void aaConsumed(int ticket);':
-                    'private static void aaConsumed(int ticket) { DecoderFixture.credits.add(ticket); }',
+                'private static native void aaConsumed(int ticket, boolean latched);':
+                    'private static void aaConsumed(int ticket, boolean latched) { DecoderFixture.credits.add(ticket); if (latched) DecoderStartupTest.latched.add(ticket); }',
                 'private static native long decoderCreate(Surface surface, int width, int height);':
                     'private static long decoderCreate(Surface surface, int width, int height) { return DecoderFixture.create(surface,width,height); }',
                 'private static native long decoderCreateAa(Surface surface, int width, int height);':

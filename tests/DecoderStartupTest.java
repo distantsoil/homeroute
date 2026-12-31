@@ -719,17 +719,13 @@ public final class DecoderStartupTest {
         check("waiting-frame".equals(SystemProperties.values.get("sys.ehr.render")),"Stopped renderer status stale");
     }
 
-    private static final List<Integer> recovered=new ArrayList<Integer>();
+    static final List<Integer> latched=new ArrayList<Integer>();
     private static int refusedFocus;
 
     static boolean focus(int ticket, boolean resume) {
         int request=resume ? -ticket : ticket;
         DecoderFixture.focus.add(request);
         return request!=refusedFocus;
-    }
-
-    static void recovered(int ticket) {
-        recovered.add(ticket);
     }
 
     private static void expectFocus(Integer... expected) {
@@ -795,26 +791,29 @@ public final class DecoderStartupTest {
             gl.advance(1000);
             gl.advance(60000);
             expectFocus(9,-9,9,-9,9,-9);
-            check(!gl.hasDelayed() && recovered.isEmpty(),"Recovery kept polling or treated a delta as success");
+            check(!gl.hasDelayed() && latched.isEmpty(),"Recovery kept polling or treated a delta as success");
             return;
         }
 
         gl.advance(1000);
         check(Bridge.aaFrame(idr,10),"Replacement keyframe refused");
         gl.runAll(); // Decoder accepted input but posted nothing.
-        check(recovered.isEmpty(),"Queued input was mistaken for a picture");
+        check(latched.isEmpty(),"Queued input was mistaken for a picture");
         gl.advance(9000);
         expectFocus(9,-9,9);
         DecoderFixture.results.add(1);
         check(Bridge.aaFrame(delta,11),"Hidden picture refused");
         gl.runAll();
-        check(EGL14.swaps==0 && recovered.equals(Arrays.asList(9)),"Hidden latch did not retire the loss ticket");
+        check(EGL14.swaps==0 && latched.equals(Arrays.asList(11)),"Hidden latch did not identify its picture");
         DecoderFixture.results.add(1);
         check(Bridge.aaFrame(delta,12),"Next hidden picture refused");
         gl.runAll();
-        check(recovered.equals(Arrays.asList(9)),"Retired the same ticket twice");
+        check(latched.equals(Arrays.asList(11,12)),"Missing hidden picture");
         overflow(idr,delta,21);
         gl.runAll();
+        check(Bridge.aaFrame(idr,22),"IDR refused during throttle");
+        gl.runAll();
+        check(latched.equals(Arrays.asList(11,12)),"No-output IDR reported a stale picture during throttle");
         gl.advance(1000);
         expectFocus(9,-9,9,-9); // The latch must not cancel a pending resume.
         gl.advance(8999);
@@ -940,7 +939,7 @@ public final class DecoderStartupTest {
         owner.expect("73:true","73:false","73:true");
         gl.advance(20000);
         expectFocus(loss,-loss);
-        check(recovered.equals(Arrays.asList(loss)) && !gl.hasDelayed(),"Fresh picture did not cancel the retry");
+        check(latched.get(latched.size()-1)==14 && !gl.hasDelayed(),"Fresh picture did not cancel the retry");
         check(Bridge.aaFrame(ByteBuffer.wrap(delta),15),"Final frame refused");
         Bridge.aaStopped();
         owner.expect("73:true","73:false","73:true","73:false");

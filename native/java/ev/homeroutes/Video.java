@@ -34,6 +34,7 @@ final class Video {
     private int aaReceived, aaBusy, aaWaiting, aaAccepted, aaPeak, aaNearFull;
     private int aaOccupied;
     private AaRecovery aaRecovery;
+    private boolean aaLatched;
     private long aaNextRecovery;
     private boolean cropCard;
     private volatile int aaDecoded, aaSwaps;
@@ -421,13 +422,14 @@ final class Video {
             cropCard=(options & 8)!=0;
             reconfigure=reset;
             annexB=bytes;
+            aaLatched=false;
             try {
                 input.run();
             } finally {
                 int completed=ticket;
                 synchronized (gate) { ticket=0; --aaOccupied; }
                 // The native callback enters Bridge with its lock held. Never invert that order.
-                aaConsumed(completed);
+                aaConsumed(completed,aaLatched);
             }
         }
     }
@@ -645,10 +647,12 @@ final class Video {
             lastTimestamp=timestamp;
             if (!frameReady) renderStatus("texture-latched");
             frameReady=true;
-            if (aaRecovery!=null && !calibratedFrame && Bridge.active(decoderSession)) {
-                gl.removeCallbacks(aaRecovery);
-                aaRecovered(aaRecovery.ticket);
-                aaRecovery=null;
+            if (androidAuto && !calibratedFrame && Bridge.active(decoderSession)) {
+                aaLatched=true;
+                if (aaRecovery!=null) {
+                    gl.removeCallbacks(aaRecovery);
+                    aaRecovery=null;
+                }
             }
             if (calibratedFrame) Bridge.livePictureUnavailable(decoderSession);
             else Bridge.livePictureLatched(decoderSession,effectiveWidth(),height);
@@ -777,8 +781,7 @@ final class Video {
     }
 
     private static native boolean aaFocus(int ticket, boolean resume);
-    private static native void aaRecovered(int ticket);
-    private static native void aaConsumed(int ticket);
+    private static native void aaConsumed(int ticket, boolean latched);
     private static native long decoderCreate(Surface surface, int width, int height);
     private static native long decoderCreateAa(Surface surface, int width, int height);
     private static native int decoderDecode(long handle, ByteBuffer data, int size);
