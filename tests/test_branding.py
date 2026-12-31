@@ -21,6 +21,8 @@ class BrandingTests(unittest.TestCase):
         self.assertEqual(self.meta['id'], 'homeroute')
         self.assertEqual(self.meta['name'], 'HomeRoute')
         dependencies = set(self.meta['depends'].split(','))
+        self.assertIn('!homeroutes', dependencies)
+        self.assertIn('!ev.homeroutes', dependencies)
         self.assertIn('!gen5w.launcher', dependencies)
         self.assertIn('!projection.carplay-ultra', dependencies)
         self.assertIn('usb-handler@>=1.18.0', dependencies)

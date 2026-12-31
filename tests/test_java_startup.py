@@ -41,12 +41,18 @@ class JavaStartupTests(unittest.TestCase):
         fixtures = sorted(path for path in (ROOT / 'tests/host').rglob('*.java')
                           if not (startup / path.relative_to(ROOT / 'tests/host')).exists())
         fixtures += sorted(startup.rglob('*.java'))
+        clock = work / 'SystemClock.java'
+        clock.write_text('package android.os; public final class SystemClock { '
+                         'public static long uptimeMillis() { return Handler.now; } }')
+        fixtures.append(clock)
         replacements = {
             'Video': {
                 'aaSlots[i]=new AaPacket();':
                     '{ if (DecoderFixture.rejectSpare && i>0) throw new OutOfMemoryError(); aaSlots[i]=new AaPacket(); }',
                 'private static native boolean aaFocus(int ticket, boolean resume);':
-                    'private static boolean aaFocus(int ticket, boolean resume) { DecoderFixture.focus.add(resume ? -ticket : ticket); return true; }',
+                    'private static boolean aaFocus(int ticket, boolean resume) { return DecoderStartupTest.focus(ticket,resume); }',
+                'private static native void aaRecovered(int ticket);':
+                    'private static void aaRecovered(int ticket) { DecoderStartupTest.recovered(ticket); }',
                 'private static native void aaConsumed(int ticket);':
                     'private static void aaConsumed(int ticket) { DecoderFixture.credits.add(ticket); }',
                 'private static native long decoderCreate(Surface surface, int width, int height);':
@@ -131,6 +137,11 @@ class JavaStartupTests(unittest.TestCase):
 
     def test_android_auto_lost_keyframe_after_config(self):
         self.decoder_case('aa-new-config')
+
+    def test_android_auto_recovery_timers(self):
+        for case in ('aa-retry', 'aa-hidden', 'aa-replaced'):
+            with self.subTest(case=case):
+                self.decoder_case(case)
 
     def test_android_auto_partial_buffer_allocation(self):
         self.decoder_case('aa-memory')

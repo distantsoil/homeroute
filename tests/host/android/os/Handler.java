@@ -2,6 +2,13 @@ package android.os;
 /** Test-only manually driven queue; timeout is a deadlock guard, not scheduling. */
 public final class Handler {
     private final Looper looper;
+    static long now;
+    private static final class Delayed implements Runnable {
+        final Runnable work;
+        final long when;
+        Delayed(Runnable work, long when) { this.work=work; this.when=when; }
+        public void run() { work.run(); }
+    }
     public Handler(Looper looper) { this.looper = looper; }
     public boolean rejecting;
     public boolean post(Runnable work) {
@@ -11,21 +18,36 @@ public final class Handler {
         }
     }
     public boolean postDelayed(Runnable work, long delay) {
-        synchronized (looper.queue) { looper.delayed.addLast(work); }
+        synchronized (looper.queue) { looper.delayed.addLast(new Delayed(work,now+delay)); }
         return true;
     }
     public void removeCallbacks(Runnable work) {
         synchronized (looper.queue) {
             looper.queue.removeIf(item -> item == work);
-            looper.delayed.removeIf(item -> item == work);
+            looper.delayed.removeIf(item -> ((Delayed)item).work == work);
         }
     }
-    public void runDelayed() {
+    public boolean hasDelayed() {
+        synchronized (looper.queue) { return !looper.delayed.isEmpty(); }
+    }
+    public void advance(long millis) {
+        now+=millis;
         synchronized (looper.queue) {
-            looper.queue.addAll(looper.delayed);
-            looper.delayed.clear();
+            looper.delayed.removeIf(item -> {
+                Delayed delayed=(Delayed)item;
+                if (delayed.when>now) return false;
+                looper.queue.addLast(delayed.work);
+                return true;
+            });
         }
         runAll();
+    }
+    public void runDelayed() {
+        long last=now;
+        synchronized (looper.queue) {
+            for (Runnable item : looper.delayed) last=Math.max(last,((Delayed)item).when);
+        }
+        advance(last-now);
     }
     public Runnable take() throws InterruptedException {
         synchronized (looper.queue) {

@@ -1,7 +1,7 @@
 """Off-car endpoint transaction: python -m tests.aa_endpoint_probe <HomeRoute native .so>.
 
 Runs the compiled JNI bridge and stock EV6 registration/discovery in Unicorn.
-JNI, protobuf parse/merge and ACK transport are doubles; no phone runs.
+JNI, protobuf, stock close, focus and ACK transport are doubles; no phone runs.
 """
 import argparse
 import hashlib
@@ -322,32 +322,107 @@ class Endpoint(Startup):
             self.run(finish, OBJECT, 0x4001, ticket)
             self.run(finish, OBJECT, 0x4001, ticket)
         check(self.acks == [(VIDEO, 8, 1)] * 13, 'Queued burst lost or doubled a credit')
-        self.accept_frame = False
-        self.run(data, VIDEO, 0, 0, 0, shared, 3)
-        loss = self.tickets[-1]
+
         focus = self.elf.symbol('Java_ev_homeroutes_Video_aaFocus')
-        check(not self.run(focus, OBJECT, 0x4001, stale, 0), 'Stale loss changed current focus')
-        check(self.run(focus, OBJECT, 0x4001, loss, 0), 'Could not suspend lost stream')
+        recovered = self.elf.symbol('Java_ev_homeroutes_Video_aaRecovered')
+        cycle = [(VIDEO, 2, 1), (VIDEO, 1, 1)]
+
+        def request(ticket, resume=False):
+            return self.run(focus, OBJECT, 0x4001, ticket, int(resume))
+
+        def frame(idr=False, accepted=False):
+            m.uc.mem_write(sample + 4, b'\0\0\0\1\x65' if idr else b'\0\0\0\1\x41')
+            self.accept_frame = accepted
+            before = len(self.tickets)
+            self.run(data, VIDEO, 0, 0, 0, shared, 3)
+            check(len(self.tickets) == before + 1, 'Active frame did not reach Java')
+            return self.tickets[-1]
+
+        unsolicited = frame()
         self.run(stop, VIDEO, 8)
-        check(self.run(focus, OBJECT, 0x4001, loss, 1), 'STOP prevented resuming the display')
-        check(not self.run(focus, OBJECT, 0x4001, loss, 1) and
-              self.focus == [(VIDEO, 2, 1), (VIDEO, 1, 1)], 'Wrong sink or duplicate focus transition')
+        check(not request(unsolicited) and not self.focus, 'Unsolicited STOP started a recovery')
         self.run(start, VIDEO, 8)
-        self.run(data, VIDEO, 0, 0, 0, shared, 3)
-        self.run(data, VIDEO, 0, 0, 0, shared, 3)
-        keyframe = self.tickets[-1]
-        check(not self.run(focus, OBJECT, 0x4001, loss, 0), 'Recovered a previous stream')
-        check(self.run(focus, OBJECT, 0x4001, keyframe, 0), 'Earlier delta masked keyframe loss')
+        loss = frame()
+        check(not request(stale) and not request(unsolicited), 'Stale loss changed current focus')
+        check(request(loss) and not request(loss), 'Expected one pause for the lost stream')
+        pending = frame(idr=True, accepted=True)
+        self.run(stop, VIDEO, 7)
+        check(self.focus == cycle[:1], 'Unrelated STOP resumed the display')
         self.run(stop, VIDEO, 8)
-        self.run(start, VIDEO, 8)
-        check(self.run(focus, OBJECT, 0x4001, keyframe, 1) and
-              self.focus[-2:] == [(VIDEO, 2, 1), (VIDEO, 1, 1)], 'Restart left secondary focus off')
-        self.accept_frame = True
-        self.run(data, VIDEO, 0, 0, 0, shared, 3)
+        check(self.focus == cycle, 'Matching STOP did not immediately resume the display')
+        self.run(stop, VIDEO, 8)
+        check(not request(loss, True) and self.focus == cycle, 'Duplicate STOP or timeout resumed twice')
+
+        # No START: only the outstanding ticket may retry on this open channel.
+        check(not request(unsolicited) and request(loss), 'Stopped stream lost retry ownership')
+        check(request(loss, True), 'Missing STOP stranded the display')
+        self.run(stop, VIDEO, 8)
+        check(not request(loss, True) and self.focus == cycle * 2, 'Late STOP repeated timeout resume')
+        m.put(VIDEO + 0x18, 9)
+        self.run(start, VIDEO, 9)
+        self.run(finish, OBJECT, 0x4001, pending)
+        delta = frame()
+        frame()
+        check(self.acks == [(VIDEO, 8, 1)] * 15 + [(VIDEO, 9, 1)] * 2, 'Restart credited the wrong session')
+        check(not request(delta) and request(loss), 'Refused deltas replaced the original recovery')
+        self.run(stop, VIDEO, 8)
+        check(request(loss, True) and self.focus == cycle * 3, 'Old STOP consumed the new timeout')
+        fresh = frame(idr=True, accepted=True)
+        self.run(finish, OBJECT, 0x4001, fresh)
+        self.run(recovered, OBJECT, 0x4001, loss)
+        check(not request(loss) and not request(delta), 'Latched frame left an obsolete loss eligible')
+        check(self.acks == [(VIDEO, 8, 1)] * 15 + [(VIDEO, 9, 1)] * 3, 'Fresh frame lost its new credit')
+
+        frame()
+        keyframe = frame(idr=True)
+        check(request(keyframe), 'Earlier delta masked keyframe loss')
+        queued = frame(idr=True, accepted=True)
+        self.run(finish, OBJECT, 0x4001, queued)
+        check(request(keyframe, True) and request(keyframe), 'Queueing without a latch cancelled retry')
+        second = frame()
+        check(not request(second), 'New overrun reset the outstanding retry budget')
+        self.run(recovered, OBJECT, 0x4001, keyframe)
+        check(request(keyframe, True) and not request(keyframe), 'Latch cancelled resume or retained retry')
+        check(request(second), 'Fallback erased a newer loss')
+        self.run(recovered, OBJECT, 0x4001, keyframe)
+        check(not request(keyframe, True) and request(second, True) and request(second),
+              'Obsolete callback cancelled the new recovery')
+
+        # Stock close invalidates focus even if this channel reopens on the same sink.
+        close = m.words(table + 2 * 4, 1)[0]
+        def stock_close():
+            m.uc.mem_write(VIDEO + 4, b'\0')
+            return 1
+        m.put(self.video_vtable + 2 * 4, self.external(stock_close))
+        self.run(close, VIDEO, 7)
+        m.uc.mem_write(VIDEO + 4, b'\x01')
+        self.run(start, VIDEO, 9)
+        check(not request(second, True) and not request(second), 'Closed channel retained recovery')
+        old = frame()
+        check(request(old), 'Reopened channel could not recover')
+        self.native[GAL_JAVA] = 0
+        self.detach()
+        check(not request(old, True) and not request(old), 'Detached sink retained recovery')
+
+        # Reuse the fixture addresses so only ticket lifetime separates the two endpoints.
+        self.native[GAL_JAVA] = ROUTER
+        m.put(SLOT_VIDEO, 0, 0)
+        m.uc.mem_write(VIDEO + 4, b'\0')
+        check(self.attach(), 'Could not reconnect after detach')
+        m.uc.mem_write(VIDEO + 4, b'\x01')
+        self.run(start, VIDEO, 9)
+        self.run(data, VIDEO, 0, 0, 0, shared, 9)  # malformed, no Java ticket
+        check(not request(old) and not request(old, True), 'Old ticket acted on a new endpoint')
+        closing = frame()
+        check(closing != old and request(closing), 'Reconnect recycled an old ticket')
+        pending = frame(idr=True, accepted=True)
+        credits, transitions = len(self.acks), len(self.focus)
         self.run(self.elf.symbol('Java_ev_homeroutes_AaSession_nativeClosing'), OBJECT, 0x4001)
-        self.run(finish, OBJECT, 0x4001, self.tickets[-1])
+        self.run(finish, OBJECT, 0x4001, pending)
         self.run(data, VIDEO, 0, 0, 0, shared, 3)
-        check(len(self.acks) == 16, 'Late callback used the closing router')
+        self.run(stop, VIDEO, 9)
+        check(not request(closing, True) and not request(closing) and
+              len(self.acks) == credits and len(self.focus) == transitions, 'Late callback used the closing router')
 
     def slots(self):
         return self.machine.words(SLOT_VIDEO, 2)

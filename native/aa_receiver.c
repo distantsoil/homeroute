@@ -50,7 +50,7 @@ struct session {
     uint32_t input_offer[0x60 / 4], codec_offer[0x48 / 4];
     bool metadata, active, configured, closing;
     unsigned callbacks, valid, rejected, acks, ack_errors;
-    uint32_t done, lost, paused;
+    uint32_t done, lost, recovery, paused;
     void (*focus)(void *, int, bool);
     int media_session;
 };
@@ -241,28 +241,48 @@ EXPORT JNIEXPORT void JNICALL Java_ev_homeroutes_Video_aaConsumed(JNIEnv *env, j
     pthread_mutex_unlock(&lock);
 }
 
+/* STOP and the GL timeout compete for the same pause under lock. */
+static bool resume_focus(uint32_t token, const char *reason) {
+    if (!token || token != aux.paused || aux.closing || !byte_at(aux.video, ENDPOINT_OPEN)) return false;
+    aux.paused = 0;
+    aux.focus(aux.video, 1, true);
+    LOG("AA recovery focus=1 %s", reason);
+    return true;
+}
+
 /* GL calls outside both Java monitors. Only the auxiliary sink may be refocused. */
 EXPORT JNIEXPORT jboolean JNICALL Java_ev_homeroutes_Video_aaFocus(
         JNIEnv *env, jclass type, jint ticket, jboolean resume) {
     (void)env; (void)type;
     uint32_t token = (uint32_t)ticket;
     pthread_mutex_lock(&lock);
-    /* An IDR can overflow after rejected deltas. Accept only this unbroken run of losses. */
-    bool lost = aux.lost && token - aux.lost <= next_ticket - aux.lost;
-    /* Stock gives this sink a ProjectionRenderer that never starts. Focus 2 only marks it stopped,
-       as stock shutdown does on every disconnect. */
-    bool allowed = token && !aux.closing && aux.video && byte_at(aux.video, ENDPOINT_OPEN) &&
-        (resume ? aux.paused == token :
-            (aux.active && lost && !aux.paused &&
-             word_at(aux.video, MEDIA_SESSION) == (uint32_t)aux.media_session));
-    if (allowed) {
-        aux.paused = resume ? 0 : token;
-        aux.lost = 0;
-        aux.focus(aux.video, resume ? 1 : 2, true);
+    bool allowed;
+    if (resume) {
+        allowed = resume_focus(token, "timeout");
+    } else {
+        /* An IDR can overflow after rejected deltas. Only an existing recovery survives STOP. */
+        bool lost = aux.lost && token - aux.lost <= next_ticket - aux.lost;
+        allowed = token && !aux.closing && !aux.paused && aux.video && byte_at(aux.video, ENDPOINT_OPEN) &&
+            (aux.recovery ? token == aux.recovery : aux.active && lost) &&
+            (!aux.active || word_at(aux.video, MEDIA_SESSION) == (uint32_t)aux.media_session);
+        if (allowed) {
+            if (!aux.recovery) aux.lost = 0;
+            aux.recovery = aux.paused = token;
+            /* The stock auxiliary ProjectionRenderer never starts. Focus 2 just marks it stopped. */
+            aux.focus(aux.video, 2, true);
+        }
+        LOG("AA recovery focus=2%s", allowed ? "" : " refused");
     }
-    LOG("AA recovery focus=%d%s", resume ? 1 : 2, allowed ? "" : " refused");
     pthread_mutex_unlock(&lock);
     return allowed ? JNI_TRUE : JNI_FALSE;
+}
+
+EXPORT JNIEXPORT void JNICALL Java_ev_homeroutes_Video_aaRecovered(JNIEnv *env, jclass type, jint ticket) {
+    (void)env; (void)type;
+    pthread_mutex_lock(&lock);
+    /* A latch retires retries, not the owed resume or a newer loss. */
+    if (aux.recovery == (uint32_t)ticket) aux.recovery = 0;
+    pthread_mutex_unlock(&lock);
 }
 
 /* Runs before GPM tears down either transport. */
@@ -270,7 +290,7 @@ EXPORT JNIEXPORT void JNICALL Java_ev_homeroutes_AaSession_nativeClosing(JNIEnv 
     (void)env; (void)type;
     pthread_mutex_lock(&lock);
     aux.closing = true;
-    aux.paused = 0;
+    aux.recovery = aux.paused = 0;
     pthread_mutex_unlock(&lock);
 }
 
@@ -281,6 +301,7 @@ static void media_data(void *self, uint64_t timestamp, const void *shared, unsig
     if (!aux.closing && aux.active && byte_at(self, ENDPOINT_OPEN) &&
         word_at(self, MEDIA_SESSION) == (uint32_t)aux.media_session) {
         bool queued = false;
+        uint32_t before = next_ticket;
         /* Stock shared_ptr grants the IoBuffer for this call; do not retain it. */
         const void *buffer = pointer_at(shared, 4);
         if (buffer) {
@@ -294,7 +315,8 @@ static void media_data(void *self, uint64_t timestamp, const void *shared, unsig
         if (queued) {
             aux.lost = 0;
         } else {
-            if (!aux.lost) aux.lost = next_ticket;
+            /* A malformed buffer never reached Java and cannot authorize the previous ticket. */
+            if (!aux.lost && next_ticket != before) aux.lost = next_ticket;
             ++aux.rejected;
             return_credit();
         }
@@ -332,9 +354,11 @@ static void media_start(void *self, int session) {
 }
 
 static void media_stop(void *self, int session) {
-    (void)self;
     pthread_mutex_lock(&lock);
-    if (!aux.active || aux.media_session == session) stop_playback();
+    if (self == aux.video && (!aux.active || aux.media_session == session)) {
+        stop_playback();
+        if (aux.media_session == session) resume_focus(aux.paused, "MEDIA_STOP");
+    }
     pthread_mutex_unlock(&lock);
 }
 
@@ -343,7 +367,7 @@ static bool video_close(void *self, uint8_t channel) {
     bool closed = ((bool (*)(void *, uint8_t))aux.video_vtable[V_CLOSE])(self, channel);
     if (closed) {
         /* Focus belongs to the channel, not to a single STOP/START pair. */
-        aux.paused = 0;
+        aux.recovery = aux.paused = 0;
         stop_playback();
     }
     pthread_mutex_unlock(&lock);

@@ -72,8 +72,10 @@ In **NEMESIS Manager > My Packages > HomeRoute > Settings**, choose **CarPlay Di
 - **Head unit:** Gen5W with Android API 19, ARMv7 and a compatible factory Home map. No model or regional allowlist.
 - **Android Auto:** LivePatch skips a missing GPM target. If present, it must patch successfully. HomeRoute only offers a second display on recognized receiver binaries with the reviewed shutdown path. Other receivers keep primary projection only. The two reviewed binaries are from the May 2026 US EV6, stock and with Turn-by-Turn 1.4.6 plus EV Routing 1.3.4. Identical files can occur on other models. CarPlay compatibility does not establish Android Auto compatibility.
 - **Requirements:** NEMESIS 1.18.0 or later and CarPlay/AA 1.0.27 or later. LivePatch must be able to patch both Launcher and DiPO. Both receiver libraries must match the reviewed CarPlay/AA 1.0.27 inputs. A version number alone is not sufficient.
-- **Conflicts:** CarPlay Ultra changes the same receiver hooks. HomeRoute cannot run alongside Gen5W Theme Launcher, which patches the same receiver methods. Uninstall the conflicting package first.
+- **Conflicts:** CarPlay Ultra (`projection.carplay-ultra`) and Gen5W Theme Launcher (`gen5w.launcher`) overlap with HomeRoute’s receiver patches. Uninstall any conflicting package first.
 - **Phone:** CarPlay or Android Auto. Google Maps on an iPhone uses CarPlay.
+
+**Earlier packages:** Installing `homeroute` does not upgrade `homeroutes` or `ev.homeroutes` in place. Uninstall any installed copies of those older packages in NEMESIS Manager, reboot the head unit, then check that neither old package is listed and no LivePatch entries from either remain. If anything remains, stop. Do not bypass the conflict check to install HomeRoute.
 
 Earlier builds showed Apple Maps and Google Maps over wired CarPlay on a US EV6 with May 2026 firmware `260507`. With 0.2.19 the driver confirmed wireless CarPlay stayed connected on Home, tapping the map opened CarPlay, music continued during navigation, and the reverse camera took priority. These observations do not establish support for other vehicles.
 
@@ -148,7 +150,18 @@ For wired tests, start `adb logcat -v time HomeRouteAA:I '*:S'` before plugging 
 
 For a logo or frozen map, start guidance on the main display, switch to Home for at least 60 seconds, return to projection, then disconnect. `primary=2` means native focus and `primary=1` projected. Compare `in`, `busy`, `waitIdr`, `queued`, `decoded` and `swaps` at each transition. Decoding can continue without swaps while the map is hidden. A swap can reuse an old picture. At stop compare native `rx`, `valid`, `refused` and ACK counts with the final decoder totals.
 
-Home video queues up to eight frames for bursts. If the queue fills, HomeRoute waits for a keyframe and briefly switches **only the secondary display** out of projection and back to request a fresh picture. Look for `overrun`, `AA recovery focus=2`, `AA recovery focus=1`, then new swaps. `refused` after a focus line means that request was not sent. Recovery is rate-limited to once per ten seconds.
+#### Home map recovery (test branch only)
+
+The following recovery changes and counters are for the **1.2.4 test build**, not the linked **1.2.2 release**. If HomeRoute loses a frame and needs a new keyframe, it hides the stale map and cycles focus on **only the secondary display**. Primary Android Auto and CarPlay are unchanged.
+
+Look for `overrun`, then `AA recovery focus=2` (pause) and `AA recovery focus=1` (resume). HomeRoute requests resume once per pause, as soon as the matching `MEDIA_STOP` arrives or after one second if it hasn’t arrived.
+
+If the picture doesn’t recover, HomeRoute can retry twice on the same channel, even if video hasn’t restarted. Attempts are at least ten seconds apart. Retries stop when the renderer has a fresh picture ready to show, even while Home is hidden, or when the channel closes or the phone disconnects. Queuing a frame, sending an ACK or swapping buffers doesn’t prove recovery. Return to Home and confirm the map changes.
+
+The Home video queue has eight slots. Both counters reset at each media start:
+
+- `peak` is the highest number of occupied slots. A single burst can set it to eight. That alone doesn’t show sustained load.
+- `nearFull` counts arrivals that find or bring the queue to seven or eight occupied slots, including arrivals refused when full. Compare its increase with `in`, `busy` and `waitIdr` over the same interval.
 
 ### CarPlay
 
