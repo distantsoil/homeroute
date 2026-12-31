@@ -72,7 +72,7 @@ In **NEMESIS Manager > My Packages > HomeRoute > Settings**, choose **CarPlay Di
 - **Head unit:** Gen5W with Android API 19, ARMv7 and a compatible factory Home map. No model or regional allowlist.
 - **Android Auto:** LivePatch skips a missing GPM target. If present, it must patch successfully. HomeRoute only offers a second display on recognized receiver binaries with the reviewed shutdown path. Other receivers keep primary projection only. The two reviewed binaries are from the May 2026 US EV6, stock and with Turn-by-Turn 1.4.6 plus EV Routing 1.3.4. Identical files can occur on other models. CarPlay compatibility does not establish Android Auto compatibility.
 - **Requirements:** NEMESIS 1.18.0 or later and CarPlay/AA 1.0.27 or later. LivePatch must be able to patch both Launcher and DiPO. Both receiver libraries must match the reviewed CarPlay/AA 1.0.27 inputs. A version number alone is not sufficient.
-- **Conflicts:** CarPlay Ultra changes the same receiver hooks. HomeRoute cannot run alongside it or [earlier packages](#moving-from-earlier-packages) named `homeroutes` or `ev.homeroutes`.
+- **Conflicts:** CarPlay Ultra changes the same receiver hooks. HomeRoute cannot run alongside Gen5W Theme Launcher, which patches the same receiver methods. Uninstall the conflicting package first.
 - **Phone:** CarPlay or Android Auto. Google Maps on an iPhone uses CarPlay.
 
 Earlier builds showed Apple Maps and Google Maps over wired CarPlay on a US EV6 with May 2026 firmware `260507`. With 0.2.19 the driver confirmed wireless CarPlay stayed connected on Home, tapping the map opened CarPlay, music continued during navigation, and the reverse camera took priority. These observations do not establish support for other vehicles.
@@ -165,10 +165,6 @@ A lost or invalid Home window hides the overlay while decoding continues off-scr
 Home restarts and failed window changes release the old display resources. A callback from a previous receiver cannot hide the current map, and a recreated Home surface does not start an extra service lookup loop. A pending phone connection disappearing does not leave receiver shutdown waiting for another connection, and an exited receiver closes its listener and ends the accepted connection. Startup confirms the Home service is available before enabling reception. If Android silently drops the registration, HomeRoute retries once without rebuilding its renderer.
 
 The decoder rejects pictures outside the negotiated size and the 832×720 map budget before allocating picture buffers, including size changes inside the video stream. The builder accepts only the reviewed native receiver inputs; matching a few patch locations is not sufficient.
-
-## Moving from earlier packages
-
-If NEMESIS Manager lists `homeroutes` or `ev.homeroutes`, uninstall it first and let the head unit finish rebooting. Confirm its LivePatch entries are gone before installing `homeroute`. If removal fails, don't force it, delete package folders or bypass conflict checks.
 
 ## Credits
 

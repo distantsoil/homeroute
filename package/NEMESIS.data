@@ -10,7 +10,7 @@ detailed-desc="Show a second map on Gen5W Home with wired or wireless CarPlay an
 changelog="Map sharing with compatible ccNC Home is on by default."
 os=any
 models=any
-depends=usb-handler@>=1.18.0,projection.carplay-aa@>=1.0.27,!projection.carplay-ultra,!homeroutes,!ev.homeroutes
+depends=usb-handler@>=1.18.0,projection.carplay-aa@>=1.0.27,!projection.carplay-ultra,!gen5w.launcher
 preinstall=scripts/pre.sh
 preuninstall=scripts/preun.sh
 postuninstall=scripts/postun.sh
