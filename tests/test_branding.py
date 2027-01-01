@@ -21,10 +21,8 @@ class BrandingTests(unittest.TestCase):
         self.assertEqual(self.meta['id'], 'homeroute')
         self.assertEqual(self.meta['name'], 'HomeRoute')
         dependencies = set(self.meta['depends'].split(','))
-        self.assertIn('!homeroutes', dependencies)
-        self.assertIn('!ev.homeroutes', dependencies)
-        self.assertIn('!gen5w.launcher', dependencies)
-        self.assertIn('!projection.carplay-ultra', dependencies)
+        self.assertEqual({d for d in dependencies if d.startswith('!')},
+                         {'!projection.carplay-ultra', '!gen5w.launcher'})
         self.assertIn('usb-handler@>=1.18.0', dependencies)
         self.assertIn('projection.carplay-aa@>=1.0.27', dependencies)
         self.assertIn('https://ko-fi.com/distantsoil', self.meta['detailed-desc'])

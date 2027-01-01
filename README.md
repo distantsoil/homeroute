@@ -1,6 +1,6 @@
 # HomeRoute
 
-**HomeRoute 1.2.6** shows wired and wireless CarPlay and Android Auto maps on Gen5W Home. It also supports the [ccNC Home Map widget](#ccnc-home). On factory Home, tap the mini-map to open the connected phone’s projection app. Disconnect the phone to return to the built-in map.
+**HomeRoute 1.2.3** shows wired and wireless CarPlay and Android Auto maps on Gen5W Home. It also supports the [ccNC Home Map widget](#ccnc-home). On factory Home, tap the mini-map to open the connected phone’s projection app. Disconnect the phone to return to the built-in map.
 
 <p align="center">
   <a href="social-preview.png"><img src="assets/social/homeroute-readme-banner.png" alt="HomeRoute: a CarPlay map on the Gen5W Home screen. View the social preview." width="100%"></a>
@@ -29,7 +29,7 @@
 
 HomeRoute is a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package. The phone sends a separate view for the factory Home screen. HomeRoute doesn’t crop the main projection display or draw directions on the car’s own map.
 
-Check [compatibility](#compatibility) before installing [homeroute-1.2.6.zip](https://github.com/distantsoil/homeroute/releases/tag/v1.2.6). GitHub’s **Download ZIP** contains source code, not an installer.
+Check [compatibility](#compatibility) before installing [homeroute-1.2.3.zip](https://github.com/distantsoil/homeroute/releases/tag/v1.2.3). GitHub’s **Download ZIP** contains source code, not an installer.
 
 ## Home screen
 
@@ -75,8 +75,6 @@ In **NEMESIS Manager > My Packages > HomeRoute > Settings**, choose **CarPlay Di
 - **Conflicts:** CarPlay Ultra (`projection.carplay-ultra`) and Gen5W Theme Launcher (`gen5w.launcher`) overlap with HomeRoute’s receiver patches. Uninstall any conflicting package first.
 - **Phone:** CarPlay or Android Auto. Google Maps on an iPhone uses CarPlay.
 
-**Earlier packages:** Installing `homeroute` does not upgrade `homeroutes` or `ev.homeroutes` in place. Uninstall any installed copies of those older packages in NEMESIS Manager, reboot the head unit, then check that neither old package is listed and no LivePatch entries from either remain. If anything remains, stop. Do not bypass the conflict check to install HomeRoute.
-
 Earlier builds showed Apple Maps and Google Maps over wired CarPlay on a US EV6 with May 2026 firmware `260507`. With 0.2.19 the driver confirmed wireless CarPlay stayed connected on Home, tapping the map opened CarPlay, music continued during navigation, and the reverse camera took priority. These observations do not establish support for other vehicles.
 
 ### Other vehicles and regions
@@ -106,7 +104,7 @@ These results apply only to the tested receiver build. Original screenshots and 
 
 ccNC Home uses [MapHost v1](docs/ccnc-maphost.md). Other launchers can use the [HomeRoute launcher SDK](sdk/README.md).
 
-Download `homeroute-sdk-1.2.6.zip` from [GitHub Releases](https://github.com/distantsoil/homeroute/releases/tag/v1.2.6). The developer kit contains a Java library, source, a simulator and an example app. Only `homeroute-1.2.6.zip` is a NEMESIS installer.
+Download `homeroute-sdk-1.2.3.zip` from [GitHub Releases](https://github.com/distantsoil/homeroute/releases/tag/v1.2.3). The developer kit contains a Java library, source, a simulator and an example app. Only `homeroute-1.2.3.zip` is a NEMESIS installer.
 
 Start with the [launcher guide](https://github.com/distantsoil/homeroute/wiki/Launcher-SDK), [SDK reference](sdk/README.md) and [two-app example](sdk/example/BUILD.md). A compatible default Home activity can request a live surface using `connectLive()`. Third-party live display is experimental. The launcher must supply a native view and manage its visibility.
 
@@ -116,7 +114,7 @@ Start with the [launcher guide](https://github.com/distantsoil/homeroute/wiki/La
 
 ## Local build
 
-1.2.6 changes the native Android Auto receiver and requires the full build below. The [release script](tools/release.sh) checks the installer digest and package metadata before building the developer kit. The SDK sample apps use a fresh development certificate for each build. Install both together on a fresh emulator.
+1.2.3 changes the native Android Auto receiver and requires the full build below. The [release script](tools/release.sh) checks the installer digest and package metadata before building the developer kit. The SDK sample apps use a fresh development certificate for each build. Install both together on a fresh emulator.
 
 The Windows build uses sibling checkouts of [hmg_nemesis](https://github.com/xwtk/hmg_nemesis) for Porter and packaging, and [projection.carplay-aa](https://github.com/xwtk/projection.carplay-aa) for `native/livepatch/strip_gnu_dynamic.py`. Neither checkout is modified.
 
