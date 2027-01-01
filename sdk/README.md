@@ -1,4 +1,4 @@
-# HomeRoute launcher SDK 1.2.6
+# HomeRoute launcher SDK 1.2.3
 
 Use local simulation to try a map panel in a native Gen5W Home layout. It draws an animated synthetic map with labeled corners and provides view-scoped state events. Android 4.4 (API 19) or later is required. It runs with the phone disconnected. Live projection requires the matching HomeRoute installer and a compatible default Home app. Navigation actions remain disabled.
 
@@ -12,7 +12,7 @@ Use local simulation to try a map panel in a native Gen5W Home layout. It draws 
 
 ## Add a slot to your launcher
 
-Add `homeroute-sdk-1.2.6.jar` or [the SDK Java sources](src/ev/homeroute/sdk/) to your app. The SDK has no dependencies beyond the Android platform. Place one `HomeRouteView` over your fallback in a hardware-accelerated native layout. The map fits the source inside the slot. Unused space shows the fallback behind it.
+Add `homeroute-sdk-1.2.3.jar` or [the SDK Java sources](src/ev/homeroute/sdk/) to your app. The SDK has no dependencies beyond the Android platform. Place one `HomeRouteView` over your fallback in a hardware-accelerated native layout. The map fits the source inside the slot. Unused space shows the fallback behind it.
 
 ```java
 // In your Activity, import ev.homeroute.sdk.HomeRouteView.
@@ -66,7 +66,7 @@ The listener receives an initial immutable [snapshot](src/ev/homeroute/sdk/HomeR
 
 Keep callbacks short. Avoid changing the view hierarchy during a callback because the first visible event occurs inside the draw pass. Use `View.post` to defer layout changes.
 
-In 1.2.6, `tapEligible` and `requestNavigation()` always return `false`. The host owns gestures and fallback. The host must yield to vehicle UI and remove any preview or recording path for live pixels.
+In 1.2.3, `tapEligible` and `requestNavigation()` always return `false`. The host owns gestures and fallback. The host must yield to vehicle UI and remove any preview or recording path for live pixels.
 
 ## Live output on Gen5W
 

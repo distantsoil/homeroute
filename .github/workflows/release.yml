@@ -2,7 +2,7 @@ name: HomeRoute release
 on:
   workflow_dispatch:
   push:
-    tags: ['v1.2.6']
+    tags: ['v1.2.3']
 
 permissions:
   contents: read
@@ -19,11 +19,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release download v1.2.6 --pattern homeroute-1.2.6.zip
+        run: gh release download v1.2.3 --pattern homeroute-1.2.3.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-installer
-          path: homeroute-1.2.6.zip
+          path: homeroute-1.2.3.zip
           if-no-files-found: error
           retention-days: 1
 
@@ -76,12 +76,12 @@ jobs:
       - name: Read both ZIPs with the Windows extractor
         shell: pwsh
         run: |
-          Expand-Archive homeroute-1.2.6.zip -DestinationPath installer
-          Expand-Archive homeroute-sdk-1.2.6.zip -DestinationPath sdk
-          if (!(Test-Path 'installer/NEMESIS.data') -or !(Test-Path 'sdk/homeroute-sdk-1.2.6.jar')) { throw 'Incomplete archive' }
+          Expand-Archive homeroute-1.2.3.zip -DestinationPath installer
+          Expand-Archive homeroute-sdk-1.2.3.zip -DestinationPath sdk
+          if (!(Test-Path 'installer/NEMESIS.data') -or !(Test-Path 'sdk/homeroute-sdk-1.2.3.jar')) { throw 'Incomplete archive' }
 
   draft:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2.6'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2.3'
     needs: windows
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -97,7 +97,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          files=(homeroute-1.2.6.zip homeroute-sdk-1.2.6.zip SHA256SUMS.txt)
+          files=(homeroute-1.2.3.zip homeroute-sdk-1.2.3.zip SHA256SUMS.txt)
           sha256sum -c SHA256SUMS.txt
           # Never overwrite the independently reviewed installer or an existing SDK.
           staged=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets --jq 'select(.isDraft) | .assets[].name')

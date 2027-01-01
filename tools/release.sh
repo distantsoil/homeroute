@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Run from the HomeRoute root with the reviewed native installer staged in dist/.
 set -euo pipefail
-version=1.2.6
+version=1.2.3
 tag="v$version"
 installer="homeroute-$version.zip"
 kit="homeroute-sdk-$version.zip"
-expected=b03576facff78e43fc5f2bb51355598dc95aaf76c73093f572cd256a909b505e
+expected=c66caa8b6c4382da3b82fe7890910890362d6d9b2382921bca72816c19c085bc
 
 if [[ "$(grep '^package-version=' package/NEMESIS.data)" != "package-version=$version" ]]; then
     echo "Only the reviewed $version candidate can use this builder." >&2
