@@ -1,5 +1,5 @@
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Off-car Android Auto router probe: python -m tests.aa_router_probe <stock receiver.so>.
 
 Runs channel registration, discovery enumeration and codec callback selection

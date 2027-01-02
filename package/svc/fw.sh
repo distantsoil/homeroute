@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 # Only this optional package's alternate-video port, on the projection hotspot.
 chain=NEM_EHR
 ipt() {

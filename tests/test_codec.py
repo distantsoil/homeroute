@@ -1,5 +1,5 @@
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Execute the shipped ARM software decoder, not a host replacement.
 
 Run after tools/build_codec.py. Unicorn supplies only libc/OS boundaries; actual

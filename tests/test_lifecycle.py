@@ -1,5 +1,5 @@
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Host-only Bridge/Video lifecycle checks: python tests/test_lifecycle.py.
 
 Production compiles against the installed Android SDK, never the test doubles.

@@ -1,6 +1,6 @@
 # Copyright 2026 distantsoil
 # Includes work adapted from Nyx-Asteria's K5 port. See NOTICE.
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only AND Apache-2.0
 """Build exact-input LivePatch deltas; no OEM library is included in the package."""
 from __future__ import annotations
 import hashlib

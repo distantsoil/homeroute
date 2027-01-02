@@ -1,5 +1,5 @@
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Build HomeRoute for the reviewed receiver inputs. Does not install anything."""
 from __future__ import annotations
 import argparse
@@ -133,6 +133,20 @@ def stage_package(source, destination, legal_dir):
     (files/'porter').mkdir(parents=True)
     for name in ('LICENSE', 'NOTICE'):
         shutil.copyfile(legal_dir/name, files/f'HomeRoute-{name}.txt')
+    shutil.copyfile(legal_dir/'sdk/LICENSE', files/'HomeRoute-Apache-2.0.txt')
+    # Include build inputs, never the working tree, decoded firmware or local toolchains.
+    with zipfile.ZipFile(files/'HomeRoute-source.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+        for name in (*PACKAGE_TEXT, 'icon.png'):
+            archive.write(source/name, 'package/'+name)
+        for name in ('LICENSE', 'NOTICE', 'README.md', 'sdk/LICENSE', 'assets/homeroutes.svg',
+                     'tools/build.py', 'tools/build_codec.py', 'tools/native_patch.py',
+                     'tools/Pack.java', 'tools/porter.sha256', 'native/gates.S', 'native/apply.c',
+                     'native/receiver.c', 'native/aa_receiver.c', 'native/codec/exports.map',
+                     'native/codec/source.json', 'native/codec/NOTICE', 'native/codec/LLVM-NOTICE'):
+            archive.write(legal_dir/name, name)
+        for pattern in ('native/java/**/*.java', 'native/codec/*.cpp', 'native/codec/*.h'):
+            for path in sorted(legal_dir.glob(pattern)):
+                archive.write(path, path.relative_to(legal_dir))
 
 
 def build_receivers(clang, lld, arm, receiver, receiver_b):
@@ -283,7 +297,7 @@ def main():
         run('java','-cp',cp,'porter.Pack',stock,edited,PACKAGE/'files/porter',app,apk,installed)
     for name in ('libhomeroutes.so','libhomeroute_aa.so','porter/delta/Launcher_WP3.delta',
                  'porter/delta/HKMC_DiPO.delta','porter/delta/HKMC_GPM.delta'):
-        if b'HomeRoute by distantsoil' not in (PACKAGE/'files'/name).read_bytes():
+        if b'HomeRoute by distantsoil, AGPL-3.0-only,' not in (PACKAGE/'files'/name).read_bytes():
             raise ValueError('Missing origin stamp: '+name)
     metadata=configparser.ConfigParser(interpolation=None)
     metadata.read(PACKAGE/'NEMESIS.data',encoding='utf-8')

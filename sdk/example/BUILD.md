@@ -33,7 +33,7 @@ OUT="$(mktemp -d "$PWD/.local/map-kit.XXXXXXXX")"
 echo "$OUT"
 mkdir "$OUT/sdk" "$OUT/META-INF"
 javac --release 8 -classpath "$PLATFORM" -d "$OUT/sdk" $(find sdk/src -name '*.java')
-cp LICENSE NOTICE "$OUT/META-INF/"
+cp sdk/LICENSE sdk/NOTICE "$OUT/META-INF/"
 jar cf "$OUT/homeroute-sdk-1.2.3.jar" -C "$OUT/sdk" . -C "$OUT" META-INF
 for app in simulator example; do
   mkdir -p "$OUT/$app/classes" "$OUT/$app/dex"

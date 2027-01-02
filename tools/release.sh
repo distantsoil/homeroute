@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 # Run from the HomeRoute root with the reviewed native installer staged in dist/.
 set -euo pipefail
 version=1.2.3
@@ -45,7 +45,7 @@ javac -source 8 -target 8 -bootclasspath "$ANDROID_HOME/platforms/android-19/and
 
 # SDK sample APKs share a disposable development certificate. Only explicit files ship.
 mkdir "$work/sdk" "$work/META-INF"
-cp LICENSE NOTICE "$work/META-INF/"
+cp sdk/LICENSE sdk/NOTICE "$work/META-INF/"
 mapfile -t sdk_sources < <(find sdk/src -name '*.java' | sort)
 javac --release 8 -classpath "$platform" -d "$work/sdk" "${sdk_sources[@]}"
 jarfile="homeroute-sdk-$version.jar"
@@ -79,7 +79,14 @@ mkdir dist/release
 cp "dist/$installer" dist/release/
 archive="$PWD/dist/release/$kit"
 (cd "$work" && zip -q "$archive" example.apk simulator.apk "$jarfile")
-zip -q "$archive" LICENSE NOTICE sdk/README.md sdk/example/BUILD.md sdk/{example,simulator}/AndroidManifest.xml \
+zip -q "$archive" sdk/LICENSE sdk/NOTICE sdk/README.md sdk/example/BUILD.md sdk/{example,simulator}/AndroidManifest.xml \
     "${sdk_sources[@]}" "${sample_sources[@]}"
 unzip -tq "$archive"
+for file in LICENSE NOTICE; do
+    unzip -p "$archive" "sdk/$file" | cmp - "sdk/$file"
+    unzip -p "$work/$jarfile" "META-INF/$file" | cmp - "sdk/$file"
+    for app in example simulator; do
+        unzip -p "$work/$app.apk" "assets/$file" | cmp - "sdk/$file"
+    done
+done
 (cd dist/release && sha256sum "$installer" "$kit" > SHA256SUMS.txt && cat SHA256SUMS.txt)

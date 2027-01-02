@@ -1,5 +1,5 @@
 // Copyright 2026 distantsoil
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 #include <jni.h>
 #include <android/log.h>
 #include <dlfcn.h>
@@ -10,7 +10,7 @@
 
 /* Identifies copied binaries. tools/build.py requires it. */
 __attribute__((used)) static const char origin[] =
-    "HomeRoute by distantsoil, Apache-2.0, https://github.com/distantsoil/homeroute";
+    "HomeRoute by distantsoil, AGPL-3.0-only, https://github.com/distantsoil/homeroute";
 
 #define EXPORT __attribute__((visibility("default")))
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "HomeRouteAA", __VA_ARGS__)

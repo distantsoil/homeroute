@@ -16,5 +16,6 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update -qq && sudo apt-get install -y mksh
+      - run: python3 -m unittest tests.test_branding
       - run: python3 tests/test_scripts.py -k patch_wrapper
       - run: HOMEROUTE_PATCH_SHELL=mksh python3 tests/test_scripts.py -k patch_wrapper

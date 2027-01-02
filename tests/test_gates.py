@@ -1,6 +1,6 @@
 # Copyright 2026 distantsoil
 # Includes work adapted from Nyx-Asteria's K5 port. See NOTICE.
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only AND Apache-2.0
 """Execute ARM gates from the current install ZIP: python tests/test_gates.py (requires Unicorn)."""
 import configparser
 from functools import cache

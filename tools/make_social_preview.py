@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Generate the HomeRoute README banner and GitHub social preview with Pillow."""
 from pathlib import Path
 
