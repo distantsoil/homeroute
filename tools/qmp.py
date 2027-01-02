@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 distantsoil
+# SPDX-License-Identifier: Apache-2.0
 """Capture and operate an emulator through its existing local QMP socket."""
 import argparse
 import json

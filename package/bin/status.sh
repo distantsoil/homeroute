@@ -1,4 +1,6 @@
 #!/system/bin/sh
+# Copyright 2026 distantsoil
+# SPDX-License-Identifier: Apache-2.0
 state=$(getprop sys.ehr.status)
 error=$(getprop sys.ehr.java)
 details="codec=$(getprop sys.ehr.codec); render=$(getprop sys.ehr.render); home=$(getprop sys.ehr.home); error=$error"

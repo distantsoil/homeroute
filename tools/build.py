@@ -1,3 +1,5 @@
+# Copyright 2026 distantsoil
+# SPDX-License-Identifier: Apache-2.0
 """Build HomeRoute for the reviewed receiver inputs. Does not install anything."""
 from __future__ import annotations
 import argparse
@@ -279,6 +281,10 @@ def main():
             run('java','-jar',bak/'baksmali.jar','x','-a','17','-d',args.stock/'framework',
                 '-o',installed,args.receiver/(app+'.odex'))
         run('java','-cp',cp,'porter.Pack',stock,edited,PACKAGE/'files/porter',app,apk,installed)
+    for name in ('libhomeroutes.so','libhomeroute_aa.so','porter/delta/Launcher_WP3.delta',
+                 'porter/delta/HKMC_DiPO.delta','porter/delta/HKMC_GPM.delta'):
+        if b'HomeRoute by distantsoil' not in (PACKAGE/'files'/name).read_bytes():
+            raise ValueError('Missing origin stamp: '+name)
     metadata=configparser.ConfigParser(interpolation=None)
     metadata.read(PACKAGE/'NEMESIS.data',encoding='utf-8')
     identity=metadata['nemesis']

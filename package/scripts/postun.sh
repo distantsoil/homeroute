@@ -1,4 +1,6 @@
 #!/system/bin/sh
+# Copyright 2026 distantsoil
+# SPDX-License-Identifier: Apache-2.0
 setprop sys.ehr.status ''
 setprop sys.ehr.java ''
 setprop sys.ehr.codec ''

@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 package android.util;
 /** Startup-only sink; lifecycle tests retain their fail-on-error Log fixture. */
 public final class Log {

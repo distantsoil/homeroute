@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 package ev.homeroutes;
 
 import android.content.Intent;
@@ -17,6 +19,9 @@ import android.widget.FrameLayout;
 /** Per-source texture siblings of the stock map, below the stock fade and vehicle artwork. */
 public final class HomeSurface implements View.OnAttachStateChangeListener,
         TextureView.SurfaceTextureListener, Runnable {
+    // Launcher receives this class without Bridge, so it carries its own copy.
+    static final String ORIGIN =
+            "HomeRoute by distantsoil, Apache-2.0, https://github.com/distantsoil/homeroute";
     static final String SERVICE = "homeroutes", AA_SERVICE = "homeroutes.aa";
     static final String TOKEN = "homeroutes.Surface";
     static final int VISIBILITY = 1, REPLACE = 2;

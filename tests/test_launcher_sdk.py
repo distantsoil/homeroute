@@ -1,3 +1,5 @@
+# Copyright 2026 distantsoil
+# SPDX-License-Identifier: Apache-2.0
 """Compile and exercise the standalone launcher SDK preview."""
 from pathlib import Path
 import os

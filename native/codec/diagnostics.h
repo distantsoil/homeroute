@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 #ifndef HOMEROUTES_CODEC_DIAGNOSTICS_H
 #define HOMEROUTES_CODEC_DIAGNOSTICS_H
 #include "decoder.h"

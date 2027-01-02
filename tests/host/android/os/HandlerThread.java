@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 package android.os;
 /** Test-only held event loop. */
 public final class HandlerThread extends Thread {

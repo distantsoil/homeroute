@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 package ev.homeroute.sdk;
 
 import android.content.Context;
@@ -8,6 +10,8 @@ import android.view.View;
 
 /** One launcher map slot. Create and configure it on the UI thread. */
 public final class HomeRouteView extends FrameLayout {
+    static final String ORIGIN =
+            "HomeRoute by distantsoil, Apache-2.0, https://github.com/distantsoil/homeroute";
     private static final long FRAME_DELAY_MS = 80;
     private final MapSession session = new MapSession();
     private final SimulatedMap simulation = new SimulatedMap();

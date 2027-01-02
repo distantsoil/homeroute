@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 package android.net;
 public final class LocalSocket {
     public static final int SOCKET_STREAM = 2;
