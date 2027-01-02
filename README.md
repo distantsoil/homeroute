@@ -181,6 +181,8 @@ The decoder rejects pictures outside the negotiated size and the 832×720 map bu
 
 [Mark Crowle-Groves (distantsoil)](https://github.com/distantsoil) created HomeRoute for [NEMESIS](https://github.com/xwtk/hmg_nemesis).
 
+Thanks to [kamgurgul and the mib2q-carplay contributors](https://github.com/kamgurgul/mib2q-carplay), whose Android Auto cluster work for Audi units came before ours. They had already published the recovery that HomeRoute also uses for a stalled secondary map: briefly release video focus, then request it again so the phone sends a fresh keyframe, no more than once every ten seconds. Their implementation is licensed under GPL-3.0.
+
 Thanks to [KramerTech](https://github.com/KramerTech/gen5-codec-patch) for figuring out the missing-codec issue on Gen5W. We use a package-private decoder rather than their system-wide patch. If reusing their MIT-licensed code, retain its copyright and licence notice; this acknowledgement does not replace those notices.
 
 ## License
