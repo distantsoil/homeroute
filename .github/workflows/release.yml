@@ -80,9 +80,27 @@ jobs:
           Expand-Archive homeroute-sdk-1.2.3.zip -DestinationPath sdk
           if (!(Test-Path 'installer/NEMESIS.data') -or !(Test-Path 'sdk/homeroute-sdk-1.2.3.jar')) { throw 'Incomplete archive' }
 
-  draft:
+  certify:
+    # Records that these exact ZIPs passed this workflow. Manual candidates are never certified.
     if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2.3'
     needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+      - run: sha256sum -c SHA256SUMS.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS.txt
+
+  draft:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.2.3'
+    needs: certify
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

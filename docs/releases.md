@@ -17,7 +17,7 @@ The Android Auto receiver changed. A Java-only refresh would leave the old nativ
 
 ## Publish the reviewed build
 
-1. After approval, merge into `stable` and confirm the installer checks passed. Create the annotated tag `v1.2.3` on the reviewed merge, including the installer SHA-256 in the tag message. Push only that tag. Never move a published tag.
-2. Watch **Actions → HomeRoute release**. A tag push repeats verification, adds the SDK and checksums to the installer-only draft, and downloads all three assets to compare their bytes. If the draft is missing, published or contains unexpected files, stop and inspect it.
-3. Verify the target, notes, known limitations and all three files in the draft. With publication approved, choose **Publish release**. Check the public downloads and their hashes. GitHub’s automatic source archives cannot be installed.
+1. After approval, merge into `stable` and confirm the installer checks passed. Create the signed tag with `git tag -s v1.2.3` on the reviewed merge, including the installer SHA-256 in the tag message. Run `git verify-tag v1.2.3`, then push only that tag. GitHub should show it as **Verified**. Never move a published tag.
+2. Watch **Actions → HomeRoute release**. A tag push repeats verification, certifies both ZIPs, adds the SDK and checksums to the installer-only draft, and downloads all three assets to compare their bytes. If the draft is missing, published or contains unexpected files, stop and inspect it.
+3. Verify the target, notes, known limitations and all three files in the draft. With publication approved, choose **Publish release**. Check the public downloads and their hashes, then run `gh attestation verify homeroute-1.2.3.zip -R distantsoil/homeroute`. This proves the ZIP passed our release workflow. It does not mean GitHub compiled the installer, which is built locally. GitHub’s automatic source archives cannot be installed.
 4. Submit only the verified installer ZIP to the NEMESIS Store. Store approval and GitHub publication are separate steps.
