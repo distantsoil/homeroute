@@ -3,9 +3,20 @@ Copyright 2026 distantsoil
 
 HomeRoute was created by distantsoil (https://github.com/distantsoil).
 
+Original HomeRoute code in this revision is licensed under the GNU Affero
+General Public License, version 3 only (AGPL-3.0-only). See LICENSE.
+The launcher SDK, example and simulator in sdk/ remain under Apache 2.0.
+Previously distributed Apache-licensed versions keep their original terms.
+
+The installer includes the HomeRoute source and build instructions in
+files/HomeRoute-source.zip. See README.md in that archive for prerequisites.
+
 Second receiver layout based on Nyx-Asteria's K5 compatibility work
 (https://github.com/Nyx-Asteria/homeroute, 7010e67), adapted for the
 HomeRoute 1.0.4 display handshake and session lifecycle.
+Those portions remain under Apache 2.0. The five mixed-source files are
+marked in their headers. See sdk/LICENSE in the source or
+files/HomeRoute-Apache-2.0.txt in the installer.
 
 FFmpeg and LLVM components are distributed under their own terms. See the
 component notices in native/codec in the source tree or files/codec-notices

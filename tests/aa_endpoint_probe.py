@@ -1,5 +1,5 @@
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Off-car endpoint transaction: python -m tests.aa_endpoint_probe <HomeRoute native .so>.
 
 Runs the compiled JNI bridge and stock EV6 registration/discovery in Unicorn.

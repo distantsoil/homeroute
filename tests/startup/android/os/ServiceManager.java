@@ -1,5 +1,5 @@
 // Copyright 2026 distantsoil
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 package android.os;
 /** Models API19's swallowed publication failure; never publishes an Android service. */
 public final class ServiceManager {

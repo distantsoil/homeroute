@@ -1,5 +1,5 @@
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Build and stage the private ARMv7/API 19 FFmpeg decoder (no downloads)."""
 from __future__ import annotations
 import argparse

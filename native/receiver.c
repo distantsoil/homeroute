@@ -1,6 +1,6 @@
 // Copyright 2026 distantsoil
 // Includes work adapted from Nyx-Asteria's K5 port. See NOTICE.
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only AND Apache-2.0
 #define _GNU_SOURCE
 #include <jni.h>
 #include <android/log.h>
@@ -21,7 +21,7 @@
 
 /* Identifies copied binaries. tools/build.py requires it. */
 __attribute__((used)) static const char origin[] =
-    "HomeRoute by distantsoil, Apache-2.0, https://github.com/distantsoil/homeroute";
+    "HomeRoute by distantsoil, AGPL-3.0-only, https://github.com/distantsoil/homeroute";
 
 #define EXPORT __attribute__((visibility("default")))
 #define MAX_FRAME (2u * 1024u * 1024u)

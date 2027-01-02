@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 # File fingerprints identify inputs; they do not establish second-map support.
 if [ "$#" -gt 1 ]; then
     print -r -- "Usage: inspect.sh [system-directory]" >&2

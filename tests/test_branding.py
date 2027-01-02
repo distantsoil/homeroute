@@ -1,11 +1,12 @@
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 import configparser
 from pathlib import Path
 import struct
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,10 +44,19 @@ class BrandingTests(unittest.TestCase):
             (target/'stale').write_bytes(b'stale')
             stage_package(source,target,ROOT)
             notices = {f'files/HomeRoute-{name}.txt': ROOT/name for name in ('LICENSE', 'NOTICE')}
+            notices['files/HomeRoute-Apache-2.0.txt'] = ROOT/'sdk/LICENSE'
             names={p.relative_to(target).as_posix() for p in target.rglob('*') if p.is_file()}
-            self.assertEqual(names,set(PACKAGE_TEXT)|{'icon.png'}|notices.keys())
+            self.assertEqual(names,set(PACKAGE_TEXT)|{'icon.png','files/HomeRoute-source.zip'}|notices.keys())
             for name, original in notices.items():
                 self.assertEqual((target/name).read_bytes(),original.read_bytes())
+            self.assertIn(b'GNU AFFERO GENERAL PUBLIC LICENSE', (target/'files/HomeRoute-LICENSE.txt').read_bytes())
+            self.assertIn(b'Apache License', (target/'files/HomeRoute-Apache-2.0.txt').read_bytes())
+            with ZipFile(target/'files/HomeRoute-source.zip') as bundle:
+                self.assertEqual(bundle.read('package/bin/patch'), (source/'bin/patch').read_bytes())
+                self.assertNotIn('package/bin/old-output', bundle.namelist())
+                for path in ('tools/build.py', 'native/aa_receiver.c', 'native/java/ev/homeroutes/Video.java',
+                             'native/codec/decoder.cpp', 'LICENSE', 'sdk/LICENSE'):
+                    self.assertEqual(bundle.read(path), (ROOT/path).read_bytes())
             (source/'bin/patch').write_bytes(b'#!/system/bin/sh\r\n')
             with self.assertRaisesRegex(ValueError,'LF line endings: bin/patch'):
                 stage_package(source,target,ROOT)

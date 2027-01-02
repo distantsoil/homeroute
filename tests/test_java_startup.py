@@ -1,5 +1,5 @@
 # Copyright 2026 distantsoil
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Host decoder startup/ownership checks, not Android graphics or native decode proof.
 
 Run with: python -m unittest -v tests.test_java_startup

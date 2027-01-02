@@ -1,5 +1,5 @@
 // Copyright 2026 distantsoil
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 package ev.homeroutes;
 
 import android.content.Intent;
@@ -21,7 +21,7 @@ public final class HomeSurface implements View.OnAttachStateChangeListener,
         TextureView.SurfaceTextureListener, Runnable {
     // Launcher receives this class without Bridge, so it carries its own copy.
     static final String ORIGIN =
-            "HomeRoute by distantsoil, Apache-2.0, https://github.com/distantsoil/homeroute";
+            "HomeRoute by distantsoil, AGPL-3.0-only, https://github.com/distantsoil/homeroute";
     static final String SERVICE = "homeroutes", AA_SERVICE = "homeroutes.aa";
     static final String TOKEN = "homeroutes.Surface";
     static final int VISIBILITY = 1, REPLACE = 2;

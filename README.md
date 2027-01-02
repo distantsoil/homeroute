@@ -23,7 +23,7 @@
   <a href="#local-build"><img src="https://img.shields.io/badge/built_with-Java-E8A33D?logo=openjdk&amp;logoColor=white" alt="Built with Java"></a>
   <a href="#compatibility"><img src="https://img.shields.io/badge/Gen5W-Android_4.4.2-333?logo=android&amp;logoColor=80E8BA" alt="Gen5W running Android 4.4.2"></a>
   <a href="https://github.com/xwtk/hmg_nemesis"><img src="https://img.shields.io/badge/NEMESIS-1.18.0%2B-80E8BA" alt="Requires NEMESIS 1.18.0 or later"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-blue" alt="License: Apache 2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue" alt="License: AGPL-3.0-only"></a>
   <a href="https://github.com/distantsoil/homeroute"><img src="https://img.shields.io/badge/source-GitHub-181717?logo=github" alt="HomeRoute source on GitHub"></a>
 </p>
 
@@ -187,7 +187,11 @@ Thanks to [KramerTech](https://github.com/KramerTech/gen5-codec-patch) for figur
 
 ## License
 
-Original HomeRoute work is licensed under [Apache 2.0](LICENSE), with attribution in [NOTICE](NOTICE). Both files ship in the NEMESIS package. Bundled [FFmpeg](https://ffmpeg.org/) (LGPL 2.1 or later) and LLVM components retain their own licenses and notices.
+HomeRoute's core, receivers, installer scripts, build tools and tests outside `sdk/` use the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). The [launcher SDK](sdk/), including its example and simulator, stays under [Apache 2.0](sdk/LICENSE). Previously published versions through 1.2.3 retain their original terms.
+
+The K5 adaptations retain the Apache terms described in [NOTICE](NOTICE). FFmpeg (LGPL 2.1 or later) and LLVM retain their [component notices](native/codec/NOTICE).
+
+Installers built from this revision include the matching HomeRoute source and [build instructions](#local-build) in `files/HomeRoute-source.zip`, alongside the license texts and the separate FFmpeg source and relink kit. If you distribute a modified version, provide its corresponding source. If it supports remote interaction over a network, offer that source to those users as required by section 13.
 
 ## Focused checks
 

@@ -1,5 +1,7 @@
 # HomeRoute launcher SDK 1.2.3
 
+The SDK, example and simulator in this directory use the [Apache License 2.0](LICENSE). Keep the [attribution notice](NOTICE) with redistributions. This licence does not cover the HomeRoute receiver.
+
 Use local simulation to try a map panel in a native Gen5W Home layout. It draws an animated synthetic map with labeled corners and provides view-scoped state events. Android 4.4 (API 19) or later is required. It runs with the phone disconnected. Live projection requires the matching HomeRoute installer and a compatible default Home app. Navigation actions remain disabled.
 
 ## Run the example

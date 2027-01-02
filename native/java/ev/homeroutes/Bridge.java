@@ -1,5 +1,5 @@
 // Copyright 2026 distantsoil
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 package ev.homeroutes;
 
 import android.content.Context;
@@ -17,7 +17,7 @@ import java.nio.ByteBuffer;
 public final class Bridge {
     // Identifies copied binaries. tools/build.py requires it.
     static final String ORIGIN =
-            "HomeRoute by distantsoil, Apache-2.0, https://github.com/distantsoil/homeroute";
+            "HomeRoute by distantsoil, AGPL-3.0-only, https://github.com/distantsoil/homeroute";
     private static Video video;
     private static Context liveContext;
     private static final int FACTORY_IDLE = 0x485201;
