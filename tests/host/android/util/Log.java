@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 package android.util;
 /** Test-only: caught SDK placeholder errors must not masquerade as rejection. */
 public final class Log {

@@ -1,3 +1,6 @@
+# Copyright 2026 distantsoil
+# Includes work adapted from Nyx-Asteria's K5 port. See NOTICE.
+# SPDX-License-Identifier: Apache-2.0
 from io import BytesIO
 import os
 from pathlib import Path

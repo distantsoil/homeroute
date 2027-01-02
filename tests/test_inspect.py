@@ -1,3 +1,5 @@
+# Copyright 2026 distantsoil
+# SPDX-License-Identifier: Apache-2.0
 import hashlib
 import os
 from pathlib import Path

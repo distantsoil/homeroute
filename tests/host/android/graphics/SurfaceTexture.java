@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 package android.graphics;
 /** Test-only callback identity; texture access is forbidden in these lifecycle tests. */
 public final class SurfaceTexture {

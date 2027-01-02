@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 package android.graphics;
 import ev.homeroutes.DecoderFixture;
 import android.opengl.GLES20;

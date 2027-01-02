@@ -1,3 +1,5 @@
+# Copyright 2026 distantsoil
+# SPDX-License-Identifier: Apache-2.0
 """Exercise release admission in a disposable Git repository, without GitHub access."""
 import os
 from pathlib import Path

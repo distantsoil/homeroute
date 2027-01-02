@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 package ev.homeroutes;
 
 import android.content.Context;
@@ -13,6 +15,9 @@ import java.nio.ByteBuffer;
 
 /** Runs independently in DiPO and GPM. Only the system UID can use the factory service. */
 public final class Bridge {
+    // Identifies copied binaries. tools/build.py requires it.
+    static final String ORIGIN =
+            "HomeRoute by distantsoil, Apache-2.0, https://github.com/distantsoil/homeroute";
     private static Video video;
     private static Context liveContext;
     private static final int FACTORY_IDLE = 0x485201;

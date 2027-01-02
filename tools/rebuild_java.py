@@ -1,3 +1,5 @@
+# Copyright 2026 distantsoil
+# SPDX-License-Identifier: Apache-2.0
 """Manual 1.2.2 candidate build from the pinned 1.2.1 installer, without OEM material.
 
 Only for this Java-only change. This does not replace the full release build, stock

@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 #include "decoder.h"
 extern "C" {
 #include "libavcodec/avcodec.h"

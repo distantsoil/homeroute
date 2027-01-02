@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 distantsoil
+# SPDX-License-Identifier: Apache-2.0
 # Run from the HomeRoute root with the reviewed native installer staged in dist/.
 set -euo pipefail
 version=1.2.3

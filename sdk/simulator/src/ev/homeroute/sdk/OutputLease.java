@@ -1,3 +1,5 @@
+// Copyright 2026 distantsoil
+// SPDX-License-Identifier: Apache-2.0
 package ev.homeroute.sdk;
 
 /** Confined to the producer render thread. A late detach cannot retire a replacement. */

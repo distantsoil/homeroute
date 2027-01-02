@@ -1,3 +1,5 @@
+# Copyright 2026 distantsoil
+# SPDX-License-Identifier: Apache-2.0
 """Live source arbitration and private launcher protocol. No Android IPC or vehicle evidence."""
 import os
 from pathlib import Path
